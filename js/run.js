@@ -1,0 +1,371 @@
+'use strict';
+// ===== Drain Crawler — run layer (map, rewards, shop, events, rest) =====
+let RUN = null;
+const ROWS = 12, SAVE_KEY = 'drainCrawlerSaveStable';
+const lore = (a, n) => { const z = ZONES[n.zone]; return rnd(a).replace(/\{e\}/g, z.enemy.name).replace(/\{z\}/g, z.name).replace(/\{b\}/g, n.bossName || ''); };
+const rnd = a => a[Math.floor(Math.random() * a.length)];
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const app = () => document.getElementById('app');
+const save = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(RUN)); } catch (e) { } };
+const clearSave = () => { try { localStorage.removeItem(SAVE_KEY); } catch (e) { } };
+
+function gainRelic(id) { if (!RUN.relics.includes(id)) { RUN.relics.push(id); const r = RELICS[id]; if (r.onGain) r.onGain(RUN.stats, RUN); } return RELICS[id].name; }
+function randomRelicId(rarities) { const pool = Object.keys(RELICS).filter(k => rarities.includes(RELICS[k].rarity) && !RUN.relics.includes(k)); return pool.length ? rnd(pool) : null; }
+function gainRandomRelic(rarities) { const id = randomRelicId(rarities); return id ? gainRelic(id) : '50 gold (nothing left)'; }
+function givePotion(id) { if (RUN.potions.length >= RUN.stats.potionSlots) return null; id = id || rnd(Object.keys(POTIONS)); RUN.potions.push(id); return POTIONS[id].name; }
+function randomUpgrades(n) { return shuffle(UPGRADES).slice(0, n); }
+function price(p) { return Math.round(p * (RUN.relics.includes('lucky_coin') ? 0.8 : 1)); }
+
+// ---------- map ----------
+function pickType(r) {
+  if (r === 0) return 'table';
+  if (r === ROWS - 1) return 'boss';
+  if (r === ROWS - 2) return 'rest';
+  if (r === 6) return 'treasure';
+  const w = [['table', 45], ['event', 22], ['shop', r >= 2 ? 12 : 0], ['elite', r >= 3 ? 13 : 0], ['rest', r >= 4 ? 8 : 0]];
+  let t = Math.random() * w.reduce((a, b) => a + b[1], 0);
+  for (const [k, v] of w) { if ((t -= v) < 0) return k; }
+  return 'table';
+}
+function genMap(act) {
+  const zones = ACT_ZONES[act - 1], rows = [];
+  for (let r = 0; r < ROWS; r++) {
+    const n = r === ROWS - 1 ? 1 : r === 0 ? 3 : 2 + Math.floor(Math.random() * 3), row = [];
+    for (let i = 0; i < n; i++) {
+      const type = pickType(r), zone = rnd(zones);
+      const node = { type, zone, x: n === 1 ? 0.5 : 0.12 + 0.76 * i / (n - 1) + (Math.random() - 0.5) * 0.05, next: [], done: false };
+      if (type === 'table' || type === 'elite') node.layout = rnd(ZONE_LAYOUTS[zone]);
+      if (type === 'elite') node.mods = [rnd(ELITE_MODS)];
+      if (type === 'boss') { const b = BOSSES[act - 1]; Object.assign(node, { layout: b.layout, mods: b.mods, bossName: b.name, bossDesc: b.desc }); }
+      row.push(node);
+    }
+    rows.push(row);
+  }
+  for (let r = 0; r < ROWS - 1; r++) {
+    const A = rows[r], B = rows[r + 1], has = new Set();
+    A.forEach(a => {
+      const sorted = B.map((b, j) => [Math.abs(b.x - a.x), j]).sort((p, q) => p[0] - q[0]);
+      a.next.push(sorted[0][1]); has.add(sorted[0][1]);
+      if (sorted[1] && Math.random() < 0.45) { a.next.push(sorted[1][1]); has.add(sorted[1][1]); }
+    });
+    B.forEach((b, j) => { if (!has.has(j)) { let bi = 0, bd = 9; A.forEach((a, i) => { const d = Math.abs(a.x - b.x); if (d < bd) { bd = d; bi = i; } }); A[bi].next.push(j); } });
+  }
+  return rows;
+}
+function floorIndex(row) { return (RUN.act - 1) * ROWS + row; }
+function tableTarget(node, row) {
+  const f = floorIndex(row);
+  let t = 15000 * Math.pow(1.15, f) * (node.type === 'elite' ? 1.5 : node.type === 'boss' ? 2.2 : 1);
+  const mag = Math.pow(10, Math.floor(Math.log10(t)) - 1);
+  return Math.round(t / mag) * mag;
+}
+
+// ---------- chrome ----------
+function paddleChips() {
+  const p = RUN.paddles || {}; if (!p.L && !p.R) return '';
+  const chip = (side, id) => id ? `<span class="potslot enchant" data-tip="${esc((side === 'L' ? 'Left' : 'Right') + ' flipper · ' + tipFor.enchant(id))}">${ENCHANTS[id].icon}<kbd>${side}</kbd></span>` : `<span class="potslot empty" data-tip="${side === 'L' ? 'Left' : 'Right'} flipper: no enchantment"><kbd>${side}</kbd></span>`;
+  return `<span class="pots">${chip('L', p.L)}${chip('R', p.R)}</span>`;
+}
+// Pick which flipper gets an enchantment. Replaces whatever was there.
+function enchantScreen(id, done) {
+  if (!RUN.paddles) RUN.paddles = { L: null, R: null };
+  const E = ENCHANTS[id], cur = s => RUN.paddles[s] ? `replaces ${ENCHANTS[RUN.paddles[s]].icon} ${ENCHANTS[RUN.paddles[s]].name}` : 'empty';
+  const el = screen(`<h2>${E.icon} ${E.name}</h2><p class="story">${kw(E.desc)}</p><h3>Bind it to which flipper?</h3>
+    <div class="cards"><div class="card icard" data-s="L"><div class="icon">⟋</div><b>Left flipper</b><small>${cur('L')}</small></div>
+    <div class="card icard" data-s="R"><div class="icon">⟍</div><b>Right flipper</b><small>${cur('R')}</small></div></div>`);
+  el.querySelectorAll('.card[data-s]').forEach(c => c.onclick = () => { RUN.paddles[c.dataset.s] = id; save(); done(); });
+}
+function topbar() {
+  const r = RUN;
+  const relics = r.relics.map(id => `<span class="relic r-${RELICS[id].rarity}" data-tip="${esc(tipFor.relic(id))}">${RELICS[id].icon}</span>`).join('');
+  const pots = Array.from({ length: r.stats.potionSlots }, (_, i) => { const id = r.potions[i]; return id ? `<span class="potslot" data-tip="${esc(tipFor.potion(id))}">${POTIONS[id].icon}</span>` : '<span class="potslot empty" data-tip="Empty potion slot"></span>'; }).join('');
+  const gd = r.gadget ? `<span class="potslot gadget" data-tip="${esc(tipFor.gadget(r.gadget))}">${GADGETS[r.gadget].icon}</span>` : '';
+  return `<div class="topbar"><span class="who">${r.charIcon} ${CHARACTERS[r.char].name}</span>
+    <span class="hp">❤ ${r.hp}/${r.maxHp}</span><span class="gold">◉ ${r.gold}</span><span>Act ${r.act}</span>
+    <span>⚪ ${r.stats.balls} balls · Mult ×${+r.stats.mult.toFixed(2)}</span>
+    <span class="pots">${pots}${gd}</span>${paddleChips()}<span class="relics">${relics}</span></div>`;
+}
+// Tooltips: hover any [data-tip] to see it; right-click (or long-press on touch) pins it until you click elsewhere.
+const esc = t => String(t).replace(/"/g, '&quot;');
+const tipFor = { relic: id => `${RELICS[id].name} (${RELICS[id].rarity} · ${RELICS[id].tag}): ${RELICS[id].desc}`, potion: id => `${POTIONS[id].name} (potion, one use): ${POTIONS[id].desc}`,
+  gadget: id => `${GADGETS[id].name} (hero ability, ${GADGETS[id].cd}s cooldown): ${GADGETS[id].desc}`, enchant: id => `${ENCHANTS[id].name} (paddle enchantment): ${ENCHANTS[id].desc}`, mod: id => `${MODS[id].name} (curse): ${MODS[id].desc || ''}` };
+// Wrap glossary keywords in highlighted spans (each hoverable on its own).
+function kw(text) {
+  text = String(text); let out = '', i = 0;
+  while (i < text.length) {
+    let best = null;
+    for (const g of GLOSSARY) { g.re.lastIndex = 0; const m = new RegExp(g.re.source, 'i').exec(text.slice(i)); if (m && (!best || m.index < best.m.index)) best = { g, m }; }
+    if (!best) { out += text.slice(i); break; }
+    out += text.slice(i, i + best.m.index) + `<span class="kw" data-kwname="${best.g.name}">${best.m[0]}</span>`;
+    i += best.m.index + best.m[0].length;
+  }
+  return out;
+}
+function keywordsIn(text) { const seen = []; for (const g of GLOSSARY) if (g.re.test(text) && !seen.includes(g)) seen.push(g); return seen; }
+(function initTips() {
+  const tip = document.createElement('div'); tip.id = 'tip'; document.body.appendChild(tip);
+  let pinned = false, pressT = null;
+  const show = (el, x, y) => {
+    let main, kws;
+    if (el.dataset.kwname) { const g = GLOSSARY.find(g => g.name === el.dataset.kwname); main = ''; kws = g ? [g] : []; }
+    else { main = `<div class="tmain">${kw(el.dataset.tip)}</div>`; kws = keywordsIn(el.dataset.tip); }
+    tip.innerHTML = main + kws.map(g => `<div class="tkw"><b>${g.name}</b>${g.text}</div>`).join('');
+    if (!tip.innerHTML) return;
+    tip.style.display = 'block';
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(6, Math.min(innerWidth - w - 6, x + 14)) + 'px';
+    tip.style.top = (y + h + 20 > innerHeight ? y - h - 10 : y + 16) + 'px';
+  };
+  const hide = () => { tip.style.display = 'none'; pinned = false; };
+  document.addEventListener('mouseover', e => { const el = e.target.closest('[data-tip],[data-kwname]'); if (el && !pinned) show(el, e.clientX, e.clientY); });
+  document.addEventListener('mousemove', e => { const el = e.target.closest('[data-tip],[data-kwname]'); if (el && !pinned) show(el, e.clientX, e.clientY); else if (!el && !pinned) tip.style.display = 'none'; });
+  document.addEventListener('contextmenu', e => { const el = e.target.closest('[data-tip],[data-kwname]'); if (el) { e.preventDefault(); show(el, e.clientX, e.clientY); pinned = true; } });
+  document.addEventListener('mousedown', e => { if (pinned && e.button === 0 && !e.target.closest('#tip')) hide(); });
+  document.addEventListener('touchstart', e => { const el = e.target.closest('[data-tip],[data-kwname]'); if (!el) { hide(); return; } const t = e.touches[0]; pressT = setTimeout(() => { show(el, t.clientX, t.clientY); pinned = true; }, 450); }, { passive: true });
+  document.addEventListener('touchend', () => clearTimeout(pressT));
+})();
+function wireTips() {}
+function toast(msg) {
+  let t = document.getElementById('toast'); if (!t) { t = document.createElement('div'); t.id = 'toast'; document.body.appendChild(t); }
+  t.textContent = msg; t.className = 'show'; clearTimeout(t._h); t._h = setTimeout(() => t.className = '', 2600);
+}
+function screen(html, cls = '') {
+  app().innerHTML = (RUN ? topbar() : '') + `<div class="screen ${cls}">${html}</div>`;
+  wireTips(app());
+  return app().querySelector('.screen');
+}
+function relicCard(id, extra = '') { const r = RELICS[id]; return `<div class="card icard r-${r.rarity}" data-id="${id}" data-tip="${esc(tipFor.relic(id))}"><div class="icon">${r.icon}</div><b>${r.name}</b><small>${r.rarity} · ${r.tag}</small>${extra}</div>`; }
+
+// ---------- title & character ----------
+function titleScreen() {
+  RUN = null;
+  let saved = null; try { saved = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { }
+  const el = screen(`<h1 class="logo">DRAIN<br>CRAWLER</h1><p class="sub">an epic saga of steel, sorcery, and flippers</p><p class="small lore">${LORE.title}</p>
+    <button class="btn big" id="new">New Run</button>${saved ? '<button class="btn" id="cont">Continue Run</button>' : ''}
+    <details class="how"><summary><b>How it works</b></summary> Journey across a branching map. Every battle is a pinball table (this is normal). Complete each battle's quest. Your health AND your pouch of balls carry across the whole run: run out of either and the saga ends.
+    Enemies run onto the table, wind up, and fire at your pilot capsule — smash them with the ball. Drains hurt too.
+    Win tables for gold, upgrades, potions and relics that stack into builds: kickbacks, multipliers, extra balls, last-ball martyr, elemental.</details>`, 'title');
+  el.querySelector('#new').onclick = charScreen;
+  if (saved) el.querySelector('#cont').onclick = () => { RUN = saved; mapScreen(); };
+}
+function charScreen() {
+  const el = screen(`<h2>Choose your hero</h2><div class="cards">${Object.entries(CHARACTERS).map(([id, c]) => `<div class="card" data-id="${id}" style="border-color:${c.color}"><div class="icon">${c.icon}</div><b data-tip="${esc(LORE.chars[id])}">${c.name}</b><p class="small">${kw(c.desc)}</p><div class="kit">
+      ${c.relics.map(r => `<div data-tip="${esc(tipFor.relic(r))}">${RELICS[r].icon} ${RELICS[r].name} <span class="k">relic</span></div>`).join('')}
+      ${c.paddle ? `<div data-tip="${esc(PADDLES[c.paddle].name + ' (paddle): ' + PADDLES[c.paddle].desc)}">${PADDLES[c.paddle].icon} ${PADDLES[c.paddle].name} <span class="k">paddle</span></div>` : ''}
+      <div data-tip="${esc(tipFor.gadget(c.gadget))}">${GADGETS[c.gadget].icon} ${GADGETS[c.gadget].name} <span class="k">ability</span></div>
+      ${c.potions.map(p => `<div data-tip="${esc(tipFor.potion(p))}">${POTIONS[p].icon} ${POTIONS[p].name} <span class="k">potion</span></div>`).join('')}
+    </div></div>`).join('')}</div>
+    <p class="small">Hover anything to see what it does.</p>`);
+  el.querySelectorAll('.card').forEach(c => c.onclick = () => startRun(c.dataset.id));
+}
+function startRun(charId) {
+  const c = CHARACTERS[charId], stats = BASE_STATS(); stats.hp = 75;
+  c.setup(stats);
+  RUN = { char: charId, charIcon: c.icon, act: 1, hp: stats.hp, maxHp: stats.hp, gold: 60, stats, relics: [], potions: [], gadget: c.gadget, paddleType: c.paddle || null, map: genMap(1), row: -1, col: -1, seenEvents: [], kills: 0, tables: 0 };
+  delete stats.hp;
+  c.relics.forEach(gainRelic); c.potions.forEach(p => givePotion(p));
+  save(); mapScreen();
+}
+
+// ---------- map screen ----------
+const NODE_ICON = { table: '◎', elite: '☠', shop: '$', event: '?', rest: '♨', treasure: '◆', boss: '♛' };
+const NODE_NAME = { table: 'Monster', elite: 'Champion', shop: 'Merchant', event: 'Unknown', rest: 'Campfire', treasure: 'Treasure', boss: 'Boss' };
+function reachable() {
+  if (RUN.row === -1) return RUN.map[0].map((_, i) => [0, i]);
+  if (RUN.row >= ROWS - 1) return [];
+  return RUN.map[RUN.row][RUN.col].next.map(j => [RUN.row + 1, j]);
+}
+function mapScreen() {
+  save();
+  const W = 400, RH = 70, H = ROWS * RH + 40, Y = r => H - 40 - r * RH, X = n => 30 + n.x * (W - 60);
+  const reach = reachable(), isReach = (r, i) => reach.some(([a, b]) => a === r && b === i);
+  let edges = '', nodes = '';
+  RUN.map.forEach((row, r) => row.forEach((n, i) => {
+    n.next.forEach(j => { const m = RUN.map[r + 1][j]; edges += `<line x1="${X(n)}" y1="${Y(r)}" x2="${X(m)}" y2="${Y(r + 1)}" class="${n.done && (m.done || isReach(r + 1, j)) ? 'trail' : ''}"/>`; });
+    const z = ZONES[n.zone], cur = r === RUN.row && i === RUN.col;
+    nodes += `<g class="node ${n.type} ${isReach(r, i) ? 'reach' : ''} ${n.done ? 'done' : ''} ${cur ? 'cur' : ''}" data-r="${r}" data-i="${i}">
+      <circle cx="${X(n)}" cy="${Y(r)}" r="${n.type === 'boss' ? 24 : 16}" style="stroke:${z.color}"/>
+      <text x="${X(n)}" y="${Y(r) + 6}">${NODE_ICON[n.type]}</text><title>${NODE_NAME[n.type]} — ${z.name}</title></g>`;
+  }));
+  const el = screen(`<div class="maphead"><h2>Act ${RUN.act}</h2><div class="legend">${Object.entries(NODE_ICON).map(([k, v]) => `<span>${v} ${NODE_NAME[k]}</span>`).join('')}</div>
+    <div class="legend zones">${ACT_ZONES[RUN.act - 1].map(z => `<span style="color:${ZONES[z].color}">● ${ZONES[z].name}: ${ZONES[z].desc}</span>`).join('')}</div></div>
+    <div class="mapwrap"><svg viewBox="0 0 ${W} ${H}" class="map">${edges}${nodes}</svg></div>`, 'mapscreen');
+  el.querySelectorAll('.node.reach').forEach(g => g.onclick = () => enterNode(+g.dataset.r, +g.dataset.i));
+  const cur = el.querySelector('.node.reach') || el.querySelector('.node.cur'); if (cur) cur.scrollIntoView({ block: 'center' });
+}
+function enterNode(r, i) {
+  RUN.row = r; RUN.col = i; const n = RUN.map[r][i]; n.done = true; save();
+  if (n.type === 'table' || n.type === 'elite' || n.type === 'boss') return tableIntro(n, r);
+  if (n.type === 'shop') return shopScreen(n);
+  if (n.type === 'event') return eventScreen();
+  if (n.type === 'rest') return restScreen();
+  if (n.type === 'treasure') return treasureScreen();
+}
+
+// ---------- table ----------
+const PERFECT_HINT = { lane: 'Roll the ball through the gold ★ lane on launch (flip to move it).', orbit: 'Launch hard enough to orbit the top arch.', power: 'Release the plunger while the charge is inside the gold band.' };
+const plural = w => /(ch|sh|s|x)$/.test(w) ? w + 'es' : w + 's';
+function genChapters(n) {
+  const L = LAYOUTS[n.layout], z = ZONES[n.zone], f = n.floor;
+  const pool = shuffle(Object.keys(OBJECTIVES).filter(k => k !== 'score' && OBJECTIVES[k].need(L)));
+  const count = n.type === 'boss' ? 2 : n.type === 'elite' ? 2 : 1;
+  const kinds = pool.slice(0, count);
+  if (n.type === 'boss') kinds.push('score'); else if (n.type === 'table' && Math.random() < 0.25) kinds[0] = 'score';
+  return kinds.map(k => {
+    const o = OBJECTIVES[k], num = k === 'score' ? n.target : o.n(f);
+    return { kind: k, n: num, icon: o.icon, label: o.label.replace('{n}', k === 'score' ? fmt(num) : num).replace('{e}s', plural(z.enemy.name)).replace('{e}', z.enemy.name).replace('{z}', z.name) };
+  });
+}
+const SIDE_REWARDS = [
+  { id: 'gold', label: '+30 gold', give: g => g.addGold(30) },
+  { id: 'potion', label: 'a random potion', give: g => { const p = givePotion(); g.float(p ? 'Got ' + p : 'Potions full', 222, 560, '#8ff'); g.hudBuilt = false; } },
+  { id: 'ball', label: '+1 ball', give: g => { g.s.balls++; g.reserve++; g.float('+1 BALL', 222, 560, '#fff'); } },
+  { id: 'heal', label: 'heal 12 HP', give: g => g.heal(12) },
+  { id: 'mult', label: '+1 Mult this battle', give: g => g.addMult(1) },
+];
+function genSideQuest(n) {
+  const L = LAYOUTS[n.layout], z = ZONES[n.zone], used = n.chapters.map(c => c.kind);
+  const k = rnd(Object.keys(OBJECTIVES).filter(k => k !== 'score' && !used.includes(k) && OBJECTIVES[k].need(L)));
+  if (!k) return null;
+  const o = OBJECTIVES[k], num = Math.max(1, Math.ceil(o.n(n.floor) * 0.6)), rw = rnd(SIDE_REWARDS);
+  return { kind: k, n: num, icon: o.icon, reward: rw.id, rewardLabel: rw.label, label: o.label.replace('{n}', num).replace('{e}s', plural(z.enemy.name)).replace('{e}', z.enemy.name) };
+}
+function tableIntro(n, r) {
+  n.target = tableTarget(n, r); n.floor = floorIndex(r); n.act = RUN.act;
+  if (!n.chapters) {
+    n.chapters = genChapters(n);
+    if (RUN.act >= CHAOS_FROM_ACT && n.type !== 'boss') { const extra = rnd(ELITE_MODS.filter(m => !(n.mods || []).includes(m))); n.mods = (n.mods || []).concat(extra); }
+    n.side = genSideQuest(n);
+  }
+  const z = ZONES[n.zone], foe = n.type === 'boss' ? n.bossName : (n.type === 'elite' ? 'Champion ' : '') + z.enemy.name;
+  const line = lore(n.type === 'boss' ? LORE.boss : n.type === 'elite' ? LORE.elite : LORE.encounter, n);
+  const el = screen(`<div class="splash" style="--zc:${z.color}">
+    <div class="foe">${n.type === 'boss' ? '♛' : z.enemy.icon}</div>
+    <div class="vs">${RUN.charIcon} <span>VS</span> ${n.type === 'boss' ? '♛' : z.enemy.icon}</div>
+    <h2>${foe.toUpperCase()}</h2>
+    <p class="zone">${z.name}</p>
+    <p class="story">${line}</p>
+    ${n.bossDesc ? `<p>${n.bossDesc}</p>` : ''}${(n.mods || []).map(m => `<span class="mod" data-tip="${esc(tipFor.mod(m))}">${MODS[m].name}</span>`).join(' ')}
+    <div class="quest"><h3>The Quest</h3>${n.chapters.map((c, i) => `<div><b>Chapter ${['I', 'II', 'III', 'IV'][i]}:</b> ${c.icon} ${c.label}</div>`).join('')}<div class="side">${kw('Perfect Start')}: rolled each launch — see the hint by the plunger.</div>${n.side ? `<div class="side"><b>Side quest (optional):</b> ${n.side.icon} ${n.side.label} → <i>${n.side.rewardLabel}</i></div>` : ''}${n.floor < PROVING_GROUNDS ? '<div class="good" style="font-size:14px">🛡 PROVING GROUNDS: drains cost nothing. Just score.</div>' : ''}${RUN.act <= SEALED_ACTS ? '<div style="color:#7f7">The outlanes are sealed in this land. Balls can only fall down the center.</div>' : ''}<small>Finish the chapters, then cash out — or keep going: points scored after the quest is complete become gold. Pouch: ${RUN.stats.balls} balls for the whole run.</small></div>
+    <p class="small">${kw(z.desc)} Its minions will wind up (⚠ timer) and strike your hero. Strike them first. Each lost ball costs ${RUN.stats.drainDmg} HP.</p>
+    <button class="btn big" id="go">⚔ Do Battle</button><button class="btn quick" id="skipb" data-tip="Debug: win this battle instantly without playing.">⏭ Skip (auto-win)</button></div>`, 'intro');
+  el.querySelector('#skipb').onclick = () => tableDone(n, { win: true, dead: false, score: n.target, target: n.target, unused: RUN.stats.balls, gold: 0, kills: 0, chapter: n.chapters.length, chapters: n.chapters.length, glory: 0, quick: true, notes: ['Skipped'] });
+  el.querySelector('#go').onclick = () => { el.querySelector('.splash').classList.add('flash'); setTimeout(() => playTable(n), 450); };
+}
+function playTable(n) {
+  app().innerHTML = topbar() + `<div class="tablescreen"><div class="cvwrap"><canvas></canvas></div><div class="hud"></div></div>`;
+  wireTips(app());
+  const t = new PinTable(RUN, n, info => tableDone(n, info));
+  t.start(app().querySelector('canvas'), app().querySelector('.hud'));
+}
+function tableDone(n, info) {
+  RUN.kills += info.kills; RUN.tables++;
+  if (info.dead || !info.win) return gameOver((info.dead ? 'Your hero has fallen in battle.' : `Your pouch is empty — the quest ended at Chapter ${info.chapter + 1} of ${info.chapters}.`) + '<br><i>' + lore(LORE.lose, n) + '</i>');
+  const f = floorIndex(RUN.row);
+  const base = Math.round((18 + f * 1.5) * (n.type === 'elite' ? 1.8 : n.type === 'boss' ? 3 : 1) * RUN.stats.goldMult);
+  const gold = base + info.gold; RUN.gold += gold;
+  const ballGain = (n.type === 'boss' ? 3 : 1) + (RUN.relics.includes('spare_tire') ? 1 : 0); RUN.stats.balls += ballGain; info.ballGain = ballGain;
+  if (RUN.relics.includes('bulwark')) RUN.hp = Math.min(RUN.maxHp, RUN.hp + 10);
+  const rewards = { upgrades: randomUpgrades(3), potion: Math.random() < 0.35 || (RUN.relics.includes('alchemist') && Math.random() < 0.5) ? rnd(Object.keys(POTIONS)) : null,
+    relics: n.type === 'boss' ? [randomRelicId(['boss']), randomRelicId(['rare']), randomRelicId(['rare', 'uncommon'])].filter((v, i, a) => v && a.indexOf(v) === i) : n.type === 'elite' ? [randomRelicId(['common', 'uncommon', 'rare'])].filter(Boolean) : [] };
+  if (n.type === 'elite' || n.type === 'boss') rewards.enchant = rnd(Object.keys(ENCHANTS));
+  rewardScreen(n, info, gold, rewards);
+}
+function rewardScreen(n, info, gold, rw) {
+  const el = screen(`<h2>${n.type === 'boss' ? n.bossName + ' Is Slain!' : 'Victory!'}</h2><p class="story">${lore(LORE.win, n)}</p>
+    <p class="good" style="font-size:16px">+${info.ballGain} ball${info.ballGain > 1 ? 's' : ''} recovered from the battlefield (pouch: ${RUN.stats.balls})</p><p>Score ${fmt(info.score)} · Enemies defeated ${info.kills}${info.glory ? ` · Glory gold +${info.glory}` : ''}</p>${info.notes && info.notes.length ? `<p class="small">${info.notes.join(' · ')}</p>` : ''}
+    <p class="gold">+${gold} gold</p>
+    ${rw.relics.length ? `<h3>${n.type === 'boss' ? 'Choose a boss relic' : 'Relic'}</h3><div class="cards" id="rel">${rw.relics.map(id => relicCard(id)).join('')}</div>` : ''}
+    ${rw.enchant ? `<h3>Paddle Enchantment</h3><div class="cards" id="ench"><div class="card icard r-rare" data-tip="${esc(tipFor.enchant(rw.enchant))}"><div class="icon">${ENCHANTS[rw.enchant].icon}</div><b>${ENCHANTS[rw.enchant].name}</b><small>click to bind to a flipper</small></div></div>` : ''}
+    ${rw.potion ? `<button class="btn" id="pot" data-tip="${esc(tipFor.potion(rw.potion))}">Take potion: ${POTIONS[rw.potion].icon} ${POTIONS[rw.potion].name}</button>` : ''}
+    <h3>Choose an upgrade</h3><div class="cards" id="up">${rw.upgrades.map((u, i) => `<div class="card" data-i="${i}"><b>${u.name}</b><p>${kw(u.desc)}</p></div>`).join('')}</div>
+    <button class="btn" id="skip">Continue</button>`);
+  el.querySelectorAll('#rel .card').forEach(c => c.onclick = () => { gainRelic(c.dataset.id); rw.relics = []; rewardScreen(n, info, gold, rw); });
+  const en = el.querySelector('#ench .card'); if (en) en.onclick = () => { const id = rw.enchant; rw.enchant = null; enchantScreen(id, () => rewardScreen(n, info, gold, rw)); };
+  const p = el.querySelector('#pot'); if (p) p.onclick = () => { if (givePotion(rw.potion)) { rw.potion = null; rewardScreen(n, info, gold, rw); } else toast('Potion slots full'); };
+  el.querySelectorAll('#up .card').forEach(c => c.onclick = () => { rw.upgrades[+c.dataset.i].apply(RUN.stats); rw.upgrades = []; afterReward(n); });
+  el.querySelector('#skip').onclick = () => afterReward(n);
+}
+function afterReward(n) {
+  if (n.type !== 'boss') return mapScreen();
+  if (RUN.act >= 3) return victory();
+  RUN.act++; RUN.map = genMap(RUN.act); RUN.row = -1; RUN.col = -1; RUN.hp = RUN.maxHp;
+  toast('Act ' + RUN.act + '! HP fully restored.'); mapScreen();
+}
+
+// ---------- shop / event / rest / treasure ----------
+function shopScreen(n) {
+  if (!n.stock) n.stock = {
+    relics: [randomRelicId(['common']), randomRelicId(['uncommon']), randomRelicId(['uncommon', 'rare'])].filter((v, i, a) => v && a.indexOf(v) === i),
+    potions: shuffle(Object.keys(POTIONS)).slice(0, 3), upgrades: randomUpgrades(2).map(u => u.id), gadget: null, heal: true, enchant: rnd(Object.keys(ENCHANTS)),
+  };
+  const S = n.stock, rp = { common: 80, uncommon: 120, rare: 180, boss: 250 };
+  const el = screen(`<h2>The Merchant</h2><p class="story">${LORE.shop}</p>
+    <h3>Relics</h3><div class="cards">${S.relics.map(id => relicCard(id, `<button class="btn buy" data-k="relic" data-id="${id}">${price(rp[RELICS[id].rarity])}g</button>`)).join('')}</div>
+    <h3>Potions</h3><div class="cards">${S.potions.map((id, i) => `<div class="card icard" data-tip="${esc(tipFor.potion(id))}"><div class="icon">${POTIONS[id].icon}</div><b>${POTIONS[id].name}</b><small>potion</small><button class="btn buy" data-k="potion" data-i="${i}">${price(POTIONS[id].price)}g</button></div>`).join('')}
+      ${S.gadget ? `<div class="card icard gadget" data-tip="${esc(tipFor.gadget(S.gadget))}"><div class="icon">${GADGETS[S.gadget].icon}</div><b>${GADGETS[S.gadget].name}</b><small>gadget (replaces yours)</small><button class="btn buy" data-k="gadget">${price(GADGETS[S.gadget].price)}g</button></div>` : ''}</div>
+    ${S.enchant ? `<h3>Paddle Enchantment</h3><div class="cards"><div class="card icard r-rare" data-tip="${esc(tipFor.enchant(S.enchant))}"><div class="icon">${ENCHANTS[S.enchant].icon}</div><b>${ENCHANTS[S.enchant].name}</b><small>binds to one flipper</small><button class="btn buy" data-k="enchant">${price(ENCHANTS[S.enchant].price)}g</button></div></div>` : ''}
+    <h3>Services</h3><div class="cards">${S.upgrades.map((uid, i) => { const u = UPGRADES.find(x => x.id === uid); return `<div class="card"><b>${u.name}</b><p>${kw(u.desc)}</p><button class="btn buy" data-k="up" data-i="${i}">${price(60)}g</button></div>`; }).join('')}
+      <div class="card"><b>Steel Ball</b><p>+1 ball to your pouch</p><button class="btn buy" data-k="ball">${price(35)}g</button></div>
+      ${S.heal ? `<div class="card"><b>Healing Salve</b><p>Heal 30 HP</p><button class="btn buy" data-k="heal">${price(50)}g</button></div>` : ''}</div>
+    <button class="btn big" id="leave">Leave</button>`);
+  el.querySelectorAll('.buy').forEach(b => b.onclick = () => {
+    const k = b.dataset.k; let cost;
+    if (k === 'relic') cost = price(rp[RELICS[b.dataset.id].rarity]);
+    else if (k === 'potion') cost = price(POTIONS[S.potions[+b.dataset.i]].price);
+    else if (k === 'gadget') cost = price(GADGETS[S.gadget].price);
+    else if (k === 'enchant') cost = price(ENCHANTS[S.enchant].price);
+    else if (k === 'up') cost = price(60); else if (k === 'ball') cost = price(35); else cost = price(50);
+    if (RUN.gold < cost) return toast('Not enough gold');
+    if (k === 'potion' && RUN.potions.length >= RUN.stats.potionSlots) return toast('Potion slots full');
+    RUN.gold -= cost;
+    if (k === 'relic') { gainRelic(b.dataset.id); S.relics = S.relics.filter(x => x !== b.dataset.id); }
+    else if (k === 'potion') { givePotion(S.potions[+b.dataset.i]); S.potions.splice(+b.dataset.i, 1); }
+    else if (k === 'gadget') { RUN.gadget = S.gadget; S.gadget = null; }
+    else if (k === 'enchant') { const id = S.enchant; S.enchant = null; save(); return enchantScreen(id, () => shopScreen(n)); }
+    else if (k === 'up') { UPGRADES.find(x => x.id === S.upgrades[+b.dataset.i]).apply(RUN.stats); S.upgrades.splice(+b.dataset.i, 1); }
+    else if (k === 'ball') RUN.stats.balls++;
+    else { RUN.hp = Math.min(RUN.maxHp, RUN.hp + 30); S.heal = false; }
+    save(); shopScreen(n);
+  });
+  el.querySelector('#leave').onclick = mapScreen;
+}
+function eventScreen() {
+  let pool = EVENTS.filter(e => !RUN.seenEvents.includes(e.id)); if (!pool.length) { RUN.seenEvents = []; pool = EVENTS; }
+  const ev = rnd(pool); RUN.seenEvents.push(ev.id);
+  const el = screen(`<h2>${ev.title}</h2><p class="story">${ev.text}</p><div class="choices">${ev.choices.map((c, i) => `<button class="btn" data-i="${i}" ${c.cond && !c.cond(RUN) ? 'disabled' : ''}>${c.label}</button>`).join('')}</div>`);
+  el.querySelectorAll('.choices .btn').forEach(b => b.onclick = () => {
+    const msg = ev.choices[+b.dataset.i].act(RUN); save();
+    const e2 = screen(`<h2>${ev.title}</h2><p class="story">${msg}</p><button class="btn big" id="ok">Continue</button>`);
+    e2.querySelector('#ok').onclick = mapScreen;
+  });
+}
+function restScreen() {
+  const heal = Math.round(RUN.maxHp * 0.3), ups = randomUpgrades(3);
+  const el = screen(`<h2>🔥 Campfire</h2><p class="story">${LORE.rest}</p>
+    <div class="cards"><div class="card" id="heal"><div class="icon">❤</div><b>Rest</b><p>Heal ${heal} HP</p></div>
+    <div class="card" id="scav"><div class="icon">⚪</div><b>Scavenge</b><p>Search the camp: +2 balls</p></div>
+    ${ups.map((u, i) => `<div class="card up" data-i="${i}"><div class="icon">🔧</div><b>Train: ${u.name}</b><p>${kw(u.desc)}</p></div>`).join('')}</div>`);
+  el.querySelector('#heal').onclick = () => { RUN.hp = Math.min(RUN.maxHp, RUN.hp + heal); mapScreen(); };
+  el.querySelector('#scav').onclick = () => { RUN.stats.balls += 2; mapScreen(); };
+  el.querySelectorAll('.up').forEach(c => c.onclick = () => { ups[+c.dataset.i].apply(RUN.stats); mapScreen(); });
+}
+function treasureScreen() {
+  const id = randomRelicId(['uncommon', 'rare']); if (id) gainRelic(id); else RUN.gold += 50;
+  const el = screen(`<h2>◆ Treasure</h2>${id ? `<div class="cards">${relicCard(id)}</div>` : '<p>+50 gold</p>'}<button class="btn big" id="ok">Continue</button>`);
+  el.querySelector('#ok').onclick = mapScreen;
+}
+function gameOver(why) {
+  clearSave();
+  const el = screen(`<h2 class="bad">THE SAGA ENDS</h2><p>${why}</p><p>Act ${RUN.act}, floor ${RUN.row + 1} · ${RUN.tables} tables · ${RUN.kills} enemies defeated</p>
+    <div class="relics big">${RUN.relics.map(id => RELICS[id].icon).join(' ')}</div><button class="btn big" id="again">Try Again</button>`);
+  el.querySelector('#again').onclick = titleScreen;
+}
+function victory() {
+  clearSave();
+  const el = screen(`<h2 class="good">THE DARKNESS IS DRAINED</h2><p>The realm is saved. The bards will sing of your flipper technique for generations. ${RUN.kills} enemies defeated.</p>
+    <div class="relics big">${RUN.relics.map(id => RELICS[id].icon).join(' ')}</div><button class="btn big" id="again">New Run</button>`);
+  el.querySelector('#again').onclick = titleScreen;
+}
+
+titleScreen();
