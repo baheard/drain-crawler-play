@@ -76,7 +76,7 @@ function enchantScreen(id, done) {
   el.querySelectorAll('.card[data-s]').forEach(c => c.onclick = () => { RUN.paddles[c.dataset.s] = id; save(); done(); });
 }
 // Feedback goes to GitHub issues on the public play repo (tester needs a GitHub account).
-const GAME_VERSION = 'v0.20';
+const GAME_VERSION = 'v0.21';
 function feedbackUrl() {
   const r = typeof RUN !== 'undefined' && RUN ? RUN : null;
   const ctx = r ? `Hero: ${CHARACTERS[r.char] ? CHARACTERS[r.char].name : r.char} · Act ${r.act} · HP ${r.hp}/${r.maxHp} · ${r.stats.balls} balls` : 'Title screen';

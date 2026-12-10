@@ -188,7 +188,18 @@ function drawMushroom(ctx, x, y, r, fl) {
   for (const [dx, dy, sr] of [[-0.45, -0.2, 0.22], [0.35, -0.4, 0.18], [0.15, 0.35, 0.24], [-0.3, 0.45, 0.13], [0.55, 0.15, 0.12], [-0.05, -0.05, 0.1]]) {
     ctx.beginPath(); ctx.arc(x + dx * r, y + dy * r, sr * r, 0, 7); ctx.fill(); ctx.stroke(); }
 }
+// Painted playfield, by land: forest (default), volcano (lava), desert (sand). Cached once per table.
 function paintForest(t) {
+  const zone = t.node.zone;
+  if (zone === 'lava' || zone === 'desert') {
+    const cv = document.createElement('canvas'), S = 2; cv.width = (TW + 20) * S; cv.height = (TH + 20) * S;
+    const c = cv.getContext('2d'); c.scale(S, S); c.translate(10, 10); const R = rng(4321 + (t.L.name || '').length * 131);
+    (zone === 'lava' ? paintVolcanoFloor : paintDesertFloor)(c, R);
+    paintWalls(c, t.walls.filter(s => s.kind === 'wall'), R, zone);
+    const vg = c.createRadialGradient(TW / 2, TH / 2, 160, TW / 2, TH / 2, 580); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, zone === 'lava' ? 'rgba(20,0,0,0.65)' : 'rgba(60,30,5,0.45)');
+    c.fillStyle = vg; c.fillRect(-10, -10, TW + 20, TH + 20);
+    return cv;
+  }
   const cv = document.createElement('canvas'), S = 2; cv.width = (TW + 20) * S; cv.height = (TH + 20) * S;
   const c = cv.getContext('2d'); c.scale(S, S); c.translate(10, 10); const R = rng(1234 + (t.L.name || '').length * 97), Z = t.Z;
   // mossy floor, nudged toward the land's color
@@ -232,6 +243,86 @@ function paintForest(t) {
   const vg = c.createRadialGradient(TW / 2, TH / 2, 160, TW / 2, TH / 2, 580); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(5,15,5,0.6)');
   c.fillStyle = vg; c.fillRect(-10, -10, TW + 20, TH + 20);
   return cv;
+}
+
+function paintVolcanoFloor(c, R) {
+  const g = c.createLinearGradient(0, 0, 0, TH); g.addColorStop(0, '#3a2222'); g.addColorStop(0.6, '#2a1616'); g.addColorStop(1, '#180c0c');
+  c.fillStyle = g; c.fillRect(-10, -10, TW + 20, TH + 20);
+  // basalt slabs: jittered grid of polygons with glowing seams between them
+  const cell = 46, pts = [];
+  for (let y = -1; y <= TH / cell + 1; y++) { pts[y + 1] = []; for (let x = -1; x <= TW / cell + 1; x++) pts[y + 1][x + 1] = [x * cell + (R() - 0.5) * 26, y * cell + (R() - 0.5) * 26]; }
+  const slab = (y, x) => [pts[y][x], pts[y][x + 1], pts[y + 1][x + 1], pts[y + 1][x]];
+  // seams: glow underneath
+  c.lineJoin = 'round';
+  for (let y = 0; y < pts.length - 1; y++) for (let x = 0; x < pts[0].length - 1; x++) { const q = slab(y, x);
+    c.beginPath(); q.forEach(([px, py], i) => i ? c.lineTo(px, py) : c.moveTo(px, py)); c.closePath();
+    c.strokeStyle = 'rgba(255,90,20,0.35)'; c.lineWidth = 9; c.stroke(); c.strokeStyle = '#ff7a1a'; c.lineWidth = 3.5; c.stroke(); c.strokeStyle = '#ffd25a'; c.lineWidth = 1.2; c.stroke(); }
+  for (let y = 0; y < pts.length - 1; y++) for (let x = 0; x < pts[0].length - 1; x++) { const q = slab(y, x), cx = q.reduce((a, p) => a + p[0], 0) / 4, cy = q.reduce((a, p) => a + p[1], 0) / 4;
+    c.save(); c.translate(cx, cy); c.scale(0.86, 0.86); c.translate(-cx, -cy);
+    c.beginPath(); q.forEach(([px, py], i) => i ? c.lineTo(px, py) : c.moveTo(px, py)); c.closePath();
+    const sg = c.createLinearGradient(cx - 20, cy - 20, cx + 20, cy + 20); const l = 38 + R() * 18; sg.addColorStop(0, `rgb(${l + 22},${l},${l - 4})`); sg.addColorStop(1, `rgb(${l - 10},${l - 22},${l - 24})`);
+    c.fillStyle = sg; c.fill(); c.strokeStyle = INK; c.lineWidth = 2; c.stroke();
+    // little cracks and a highlight edge
+    c.strokeStyle = 'rgba(0,0,0,0.5)'; c.lineWidth = 1; c.beginPath(); c.moveTo(cx - 6, cy - 4); c.lineTo(cx + 2, cy + 2); c.lineTo(cx + 1, cy + 9); c.stroke();
+    c.strokeStyle = 'rgba(255,200,170,0.18)'; c.lineWidth = 1.5; c.beginPath(); c.moveTo(q[0][0], q[0][1]); c.lineTo(q[1][0], q[1][1]); c.stroke();
+    c.restore(); }
+  // embers & ash
+  for (let i = 0; i < 70; i++) { const x = R() * TW, y = R() * TH, r = 0.8 + R() * 1.8; c.fillStyle = R() < 0.6 ? 'rgba(255,170,60,0.85)' : 'rgba(200,190,180,0.35)'; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); }
+  // scorch marks + obsidian shards
+  for (let i = 0; i < 10; i++) { const x = R() * TW, y = R() * TH, r = 14 + R() * 22, sg = c.createRadialGradient(x, y, 0, x, y, r); sg.addColorStop(0, 'rgba(0,0,0,0.45)'); sg.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = sg; c.fillRect(x - r, y - r, r * 2, r * 2); }
+  for (let i = 0; i < 14; i++) { const x = R() * TW, y = R() * TH, s = 4 + R() * 5, a = R() * 6;
+    c.save(); c.translate(x, y); c.rotate(a); c.beginPath(); c.moveTo(0, -s); c.lineTo(s * 0.5, 0); c.lineTo(0, s * 0.6); c.lineTo(-s * 0.4, 0); c.closePath();
+    c.fillStyle = '#1a1020'; c.fill(); c.strokeStyle = INK; c.lineWidth = 1; c.stroke(); c.strokeStyle = 'rgba(180,140,255,0.6)'; c.beginPath(); c.moveTo(0, -s * 0.8); c.lineTo(s * 0.25, -s * 0.1); c.stroke(); c.restore(); }
+}
+function paintDesertFloor(c, R) {
+  const g = c.createLinearGradient(0, 0, 0, TH); g.addColorStop(0, '#f0cf86'); g.addColorStop(0.5, '#e3b56a'); g.addColorStop(1, '#c48e4a');
+  c.fillStyle = g; c.fillRect(-10, -10, TW + 20, TH + 20);
+  // big soft dune shading
+  for (let i = 0; i < 9; i++) { const y = R() * TH, x = R() * TW, r = 80 + R() * 120, sg = c.createRadialGradient(x, y, 0, x, y, r);
+    sg.addColorStop(0, R() < 0.5 ? 'rgba(255,235,180,0.35)' : 'rgba(170,110,50,0.25)'); sg.addColorStop(1, 'rgba(0,0,0,0)'); c.fillStyle = sg; c.fillRect(x - r, y - r, r * 2, r * 2); }
+  // wind ripples
+  c.lineCap = 'round';
+  for (let i = 0; i < 55; i++) { const x = R() * TW, y = R() * TH, w = 30 + R() * 60, amp = 2 + R() * 3, ph = R() * 6;
+    c.beginPath(); for (let k = 0; k <= 12; k++) { const px = x + (k / 12) * w, py = y + Math.sin(ph + k * 0.7) * amp; k ? c.lineTo(px, py) : c.moveTo(px, py); }
+    c.strokeStyle = 'rgba(160,100,40,0.35)'; c.lineWidth = 1.6; c.stroke(); c.save(); c.translate(0, -1.5); c.strokeStyle = 'rgba(255,245,210,0.45)'; c.lineWidth = 1; c.stroke(); c.restore(); }
+  // cracked dry patches
+  for (let i = 0; i < 4; i++) { const x = R() * TW, y = R() * TH; c.strokeStyle = 'rgba(120,70,25,0.45)'; c.lineWidth = 1.2;
+    for (let k = 0; k < 6; k++) { let px = x, py = y; c.beginPath(); c.moveTo(px, py); for (let j = 0; j < 4; j++) { px += (R() - 0.5) * 22; py += (R() - 0.5) * 22; c.lineTo(px, py); } c.stroke(); } }
+  // pebbles
+  for (let i = 0; i < 28; i++) { const x = R() * TW, y = R() * TH, r = 1.5 + R() * 3; c.fillStyle = R() < 0.5 ? '#a8784a' : '#d8b890'; c.strokeStyle = 'rgba(20,8,31,0.55)'; c.lineWidth = 1; c.beginPath(); c.ellipse(x, y, r, r * 0.7, 0, 0, 7); c.fill(); c.stroke(); }
+  // little cacti
+  for (let i = 0; i < 6; i++) { const x = 30 + R() * (TW - 60), y = 60 + R() * (TH - 160), h = 12 + R() * 8;
+    c.save(); c.translate(x, y); c.fillStyle = 'rgba(0,0,0,0.22)'; c.beginPath(); c.ellipse(4, 2, 7, 2.5, 0, 0, 7); c.fill();
+    const arm = (ax, ay, w, hh) => { c.beginPath(); c.moveTo(ax - w / 2, ay); c.lineTo(ax - w / 2, ay - hh + w / 2); c.arc(ax, ay - hh + w / 2, w / 2, Math.PI, 0); c.lineTo(ax + w / 2, ay); c.closePath(); c.fillStyle = '#5fa84a'; c.fill(); c.strokeStyle = INK; c.lineWidth = 1.5; c.stroke(); };
+    arm(-5, -h * 0.35, 4, h * 0.35); arm(5, -h * 0.5, 4, h * 0.3); arm(0, 0, 6, h);
+    c.strokeStyle = 'rgba(255,255,255,0.4)'; c.lineWidth = 1; c.beginPath(); c.moveTo(-1, -2); c.lineTo(-1, -h + 3); c.stroke();
+    if (R() < 0.5) { c.fillStyle = '#ff8ad0'; c.beginPath(); c.arc(0, -h, 2, 0, 7); c.fill(); }
+    c.restore(); }
+  // bleached bones
+  for (let i = 0; i < 5; i++) { const x = R() * TW, y = R() * TH, a = R() * 3;
+    c.save(); c.translate(x, y); c.rotate(a); c.fillStyle = '#fff3dc'; c.strokeStyle = INK; c.lineWidth = 1.2;
+    c.beginPath(); c.rect(-6, -1.3, 12, 2.6); c.fill(); c.stroke();
+    for (const sx of [-6, 6]) for (const sy of [-1.6, 1.6]) { c.beginPath(); c.arc(sx, sy, 1.8, 0, 7); c.fill(); c.stroke(); }
+    c.restore(); }
+}
+// Static wall rails, by land: forest logs, volcanic stone with hot seams, sandstone.
+function paintWalls(c, walls, R, zone) {
+  const path = () => { c.beginPath(); for (const s of walls) { c.moveTo(s.ax, s.ay); c.lineTo(s.bx, s.by); } };
+  const M = zone === 'lava' ? { base: '#3c3030', mid: '#5a4a46', grain: 'rgba(255,110,30,0.9)', hi: 'rgba(255,200,170,0.25)', dash: [2, 14] }
+    : { base: '#b0703e', mid: '#dca066', grain: 'rgba(120,60,20,0.55)', hi: 'rgba(255,240,200,0.55)', dash: [6, 6] };
+  c.lineCap = 'round'; c.lineJoin = 'round';
+  path(); c.strokeStyle = 'rgba(0,0,0,0.35)'; c.lineWidth = 18; c.save(); c.translate(3, 4); c.stroke(); c.restore();
+  path(); c.strokeStyle = INK; c.lineWidth = 15; c.stroke();
+  path(); c.strokeStyle = M.base; c.lineWidth = 10; c.stroke();
+  path(); c.strokeStyle = M.mid; c.lineWidth = 5; c.stroke();
+  path(); c.strokeStyle = M.grain; c.lineWidth = zone === 'lava' ? 2 : 1.5; c.setLineDash(M.dash); c.stroke(); c.setLineDash([]);
+  path(); c.strokeStyle = M.hi; c.lineWidth = 1.5; c.save(); c.translate(-1, -2); c.stroke(); c.restore();
+  // studs along the rails: glowing rivets (lava) or carved sandstone blocks (desert)
+  for (const s of walls) { const L = Math.hypot(s.bx - s.ax, s.by - s.ay); if (R() > Math.min(0.6, L / 70)) continue;
+    const tt = R(), x = s.ax + (s.bx - s.ax) * tt, y = s.ay + (s.by - s.ay) * tt;
+    if (zone === 'lava') { const gg = c.createRadialGradient(x, y, 0, x, y, 9); gg.addColorStop(0, 'rgba(255,150,40,0.7)'); gg.addColorStop(1, 'rgba(255,80,0,0)'); c.fillStyle = gg; c.fillRect(x - 9, y - 9, 18, 18);
+      c.fillStyle = '#ffb040'; c.beginPath(); c.arc(x, y, 2.6, 0, 7); c.fill(); c.strokeStyle = INK; c.lineWidth = 1.2; c.stroke(); }
+    else { c.fillStyle = '#e8b878'; c.strokeStyle = INK; c.lineWidth = 1.3; c.beginPath(); c.rect(x - 4, y - 4, 8, 8); c.fill(); c.stroke(); c.fillStyle = 'rgba(255,250,230,0.6)'; c.fillRect(x - 3, y - 3, 6, 1.5); } }
 }
 
 function shade(hex) { let h = hex.replace('#', ''); if (h.length === 3) h = h.split('').map(c => c + c).join(''); const n = parseInt(h, 16); const f = v => Math.round(v * 0.45); return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`; }
@@ -582,7 +673,6 @@ class PinTable {
     if (this.Z.hazard === 'wind') this.wind = Math.sin(this.time * 0.6) * 260 * this.hazardScale;
     for (const f of this.floats) { f.life -= rdt; f.y -= 40 * rdt; }
     this.floats = this.floats.filter(f => f.life > 0);
-    for (const m of this.mudFx) { ctx.globalAlpha = Math.min(1, m.life * 4); ctx.fillStyle = '#5a3a1a'; ctx.beginPath(); ctx.arc(m.x, m.y, m.s, 0, 7); ctx.fill(); } ctx.globalAlpha = 1;
     for (const d of this.blood) { d.vy += 900 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.life -= dt;
       if (d.life <= 0 && SETTINGS.gore && Math.random() < 0.25 && this.splats.length < 40) this.splats.push({ x: d.x, y: d.y, r: 2 + Math.random() * 3, life: 5, seed: Math.random() * 1000, drop: true }); }
     this.blood = this.blood.filter(d => d.life > 0);
@@ -1096,6 +1186,7 @@ class PinTable {
       ctx.textBaseline = 'alphabetic'; }
     ctx.font = '17px "Luckiest Guy", "Fredoka", system-ui'; ctx.lineJoin = 'round';
     for (const f of this.floats) { ctx.globalAlpha = Math.min(1, f.life * 2); ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.strokeText(f.text, f.x, f.y); ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y); }
+    for (const m of this.mudFx) { ctx.globalAlpha = Math.min(1, m.life * 4); ctx.fillStyle = '#5a3a1a'; ctx.beginPath(); ctx.arc(m.x, m.y, m.s, 0, 7); ctx.fill(); } ctx.globalAlpha = 1;
     for (const d of this.blood) { ctx.fillStyle = '#b3121f'; ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(d.x, d.y, d.s, 0, 7); ctx.fill(); ctx.stroke(); }
     for (const f of this.dmgFloats) { ctx.globalAlpha = Math.min(1, f.life * 2.5); ctx.font = f.size + 'px "Luckiest Guy", "Fredoka", system-ui'; ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.strokeText(f.text, f.x, f.y); ctx.fillStyle = f.col; ctx.fillText(f.text, f.x, f.y); }
     ctx.globalAlpha = 1;
