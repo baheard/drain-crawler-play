@@ -57,7 +57,7 @@ canvas { touch-action: none; display: block; }
 .h-help { font-size: 11px; opacity: .5; margin-top: 12px; line-height: 1.5; }
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #24154a; border: 1px solid #a8f; padding: 10px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; z-index: 9; }
 #toast.show { opacity: 1; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (orientation: portrait) {
   .tablescreen { flex-direction: column-reverse; }
   .hud { width: 100%; border-left: none; padding: 6px 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .hud .h-help, .hud .h-zone, .hud .h-tilt { display: none; }
@@ -286,7 +286,7 @@ body { font-size: 17px; }
 .ptext { font-size: 14px; } .ptext b { font-size: 16px; } .picon { font-size: 30px; }
 .pm-keys-wrap summary { font-size: 13px; } .pm-keys { font-size: 13px; }
 kbd { font-size: 13px; }
-@media (max-width: 760px) { .hud { width: 100%; } }
+@media (max-width: 760px), (orientation: portrait) { .hud { width: 100%; } }
 
 /* Slay-the-Spire style: big icon, details on hover */
 .card.icard { width: 160px; padding: 14px 10px; }
@@ -311,7 +311,7 @@ details.how summary { cursor: pointer; font-size: 18px; }
 /* ===== Phone layout: slim HUD strip on top, table fills the rest ===== */
 html, body { height: 100%; height: 100dvh; }
 .tablescreen, .tablescreen canvas { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-@media (max-width: 760px) {
+@media (max-width: 760px), (orientation: portrait) {
   body:has(.tablescreen) .topbar { padding: 4px 10px; gap: 6px; flex-wrap: nowrap; overflow: hidden; }
   body:has(.tablescreen) .topbar .relics, body:has(.tablescreen) .topbar .pots, body:has(.tablescreen) .topbar .fb-top, body:has(.tablescreen) .topbar > span:not(.who):not(.hp):not(.gold) { display: none; }
   body:has(.tablescreen) .topbar .who { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; font-size: 13px; }
@@ -338,3 +338,35 @@ html, body { height: 100%; height: 100dvh; }
   .tablescreen .cvwrap canvas { transform: none; border-width: 3px; border-radius: 12px; box-shadow: 0 0 0 3px #7a4e26, 0 0 0 5px var(--ink); }
   .cards .card { max-width: 100%; }
 }
+
+/* ===== Score bar above the table: score, Mult, balls ===== */
+.playcol { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.playcol .cvwrap { flex: 1 1 0; }
+.scorebar { flex: none; display: flex; align-items: baseline; justify-content: center; gap: 22px; padding: 6px 12px 2px; font-family: var(--display); letter-spacing: 1px; }
+.scorebar .sb-score { font-size: 34px; color: #fff; -webkit-text-stroke: 1.5px var(--ink); paint-order: stroke fill; text-shadow: 3px 3px 0 var(--magenta); font-variant-numeric: tabular-nums; min-width: 5ch; text-align: right; }
+.scorebar .sb-mult { font-size: 26px; color: var(--gold); -webkit-text-stroke: 1px var(--ink); paint-order: stroke fill; text-shadow: 2px 2px 0 var(--ink); }
+.scorebar .sb-balls { font-size: 20px; color: #e8e4ff; letter-spacing: 2px; text-shadow: 2px 2px 0 var(--ink); }
+.hud .h-score, .hud .h-grid div:has(#hm), .hud .h-grid div:has(#hb) { display: none; }
+@media (max-width: 760px), (orientation: portrait) {
+  .tablescreen .playcol { flex: 1 1 0; }
+  .scorebar { gap: 14px; padding: 3px 8px 0; }
+  .scorebar .sb-score { font-size: 24px; } .scorebar .sb-mult { font-size: 19px; } .scorebar .sb-balls { font-size: 14px; }
+  .tablescreen .playcol .cvwrap { padding: 4px 6px 6px; }
+}
+
+/* ===== Achievements ===== */
+.achs { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; max-width: 980px; margin: 0 auto 16px; text-align: left; }
+.ach { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border: 3px solid var(--ink); border-radius: 12px; background: var(--night); opacity: .55; filter: grayscale(.8); }
+.ach.got { opacity: 1; filter: none; background: var(--plum); box-shadow: 3px 3px 0 var(--ink); }
+.ach .ai, .achtoast .ai { font-size: 28px; flex: none; }
+.ach b, .achtoast b { display: block; font-family: var(--display); font-weight: 400; letter-spacing: 1px; color: var(--gold); }
+.ach i, .achtoast i { display: block; font-size: 13px; font-style: normal; opacity: .85; }
+.achscreen h3 { margin: 14px 0 6px; } .achscreen h3 small { opacity: .6; font-size: 14px; }
+.achtoast { position: fixed; top: 14px; left: 50%; transform: translate(-50%, -140%); z-index: 50; display: flex; gap: 12px; align-items: center; padding: 10px 16px; max-width: 92vw; background: linear-gradient(#ffe066, #e0a020); color: var(--ink); border: 4px solid var(--ink); border-radius: 16px; box-shadow: 5px 5px 0 var(--ink); transition: transform .35s cubic-bezier(.2, 1.4, .4, 1); pointer-events: none; }
+.achtoast.show { transform: translate(-50%, 0); }
+.achtoast small { font-size: 11px; text-transform: uppercase; font-weight: 700; }
+.achtoast b { color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .achtoast { transition: none; } }
+.ach > span:last-child, .achtoast > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.achscreen { max-width: 100%; box-sizing: border-box; overflow-x: hidden; } .achscreen p { white-space: normal; }
+.achs { grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr)); }

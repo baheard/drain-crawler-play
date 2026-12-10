@@ -76,7 +76,7 @@ function enchantScreen(id, done) {
   el.querySelectorAll('.card[data-s]').forEach(c => c.onclick = () => { RUN.paddles[c.dataset.s] = id; save(); done(); });
 }
 // Feedback goes to GitHub issues on the public play repo (tester needs a GitHub account).
-const GAME_VERSION = 'v0.17';
+const GAME_VERSION = 'v0.20';
 function feedbackUrl() {
   const r = typeof RUN !== 'undefined' && RUN ? RUN : null;
   const ctx = r ? `Hero: ${CHARACTERS[r.char] ? CHARACTERS[r.char].name : r.char} · Act ${r.act} · HP ${r.hp}/${r.maxHp} · ${r.stats.balls} balls` : 'Title screen';
@@ -145,16 +145,50 @@ function screen(html, cls = '') {
 }
 function relicCard(id, extra = '') { const r = RELICS[id]; return `<div class="card icard r-${r.rarity}" data-id="${id}" data-tip="${esc(tipFor.relic(id))}"><div class="icon">${r.icon}</div><b>${r.name}</b><small>${r.rarity} · ${r.tag}</small>${extra}</div>`; }
 
+// ---------- achievements (permanent, across runs) ----------
+const ACH_KEY = SAVE_KEY + 'Ach';
+function achState() { let a = null; try { a = JSON.parse(localStorage.getItem(ACH_KEY)); } catch (e) { } return a || { got: {}, life: { kills: 0, wins: {} } }; }
+function achSave(a) { try { localStorage.setItem(ACH_KEY, JSON.stringify(a)); } catch (e) { } }
+function achCheck(ev, ctx) {
+  const a = achState(); ctx.life = a.life; ctx.hero = RUN.char; const fresh = [];
+  for (const x of ACHIEVEMENTS) {
+    if (x.ev !== ev || a.got[x.id] || (x.hero && x.hero !== RUN.char)) continue;
+    let ok = false; try { ok = !!x.check(ctx); } catch (e) { }
+    if (ok) { a.got[x.id] = Date.now(); fresh.push(x); }
+  }
+  achSave(a); fresh.forEach((x, i) => setTimeout(() => achToast(x), 300 + i * 2200));
+}
+function achToast(x) {
+  const t = document.createElement('div'); t.className = 'achtoast'; t.innerHTML = `<span class="ai">${x.icon}</span><span><small>Achievement unlocked</small><b>${esc(x.name)}</b><i>${esc(x.desc)}</i></span>`;
+  document.body.appendChild(t); requestAnimationFrame(() => t.classList.add('show')); setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 400); }, 3200);
+}
+function achBattle(n, info) {
+  const a = achState(); a.life.kills = (a.life.kills || 0) + (info.kills || 0); achSave(a);
+  const hpLost = Math.max(0, (n._hp0 ?? RUN.hp) - RUN.hp);
+  RUN.flawlessStreak = hpLost === 0 ? (RUN.flawlessStreak || 0) + 1 : 0;
+  achCheck('table', { n, info, run: RUN, hpLost });
+}
+function achRunWon() { const a = achState(); a.life.wins = a.life.wins || {}; a.life.wins[RUN.char] = (a.life.wins[RUN.char] || 0) + 1; achSave(a); achCheck('run', { n: {}, info: {}, run: RUN, hpLost: 0 }); }
+function achScreen() {
+  const a = achState(), total = ACHIEVEMENTS.length, got = ACHIEVEMENTS.filter(x => a.got[x.id]).length;
+  const card = x => `<div class="ach ${a.got[x.id] ? 'got' : ''}" data-tip="${esc(x.desc)}"><span class="ai">${a.got[x.id] ? x.icon : '🔒'}</span><span><b>${esc(x.name)}</b><i>${esc(x.desc)}</i></span></div>`;
+  const groups = [['General', ACHIEVEMENTS.filter(x => !x.hero)], ...Object.entries(CHARACTERS).map(([h, c]) => [c.icon + ' ' + c.name, ACHIEVEMENTS.filter(x => x.hero === h)])];
+  const el = screen(`<h2>Achievements</h2><p class="small">${got} / ${total} unlocked · ${a.life.kills || 0} enemies slain across all runs</p>
+    ${groups.map(([g, xs]) => `<h3>${esc(g)} <small>${xs.filter(x => a.got[x.id]).length}/${xs.length}</small></h3><div class="achs">${xs.map(card).join('')}</div>`).join('')}
+    <button class="btn big" id="back">Back</button>`, 'achscreen');
+  el.querySelector('#back').onclick = titleScreen;
+}
+
 // ---------- title & character ----------
 function titleScreen() {
   RUN = null;
   let saved = null; try { saved = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { }
   const el = screen(`${feedbackBtn('fb-title')}<h1 class="logo">DRAIN<br>CRAWLER</h1><p class="sub">an epic saga of steel, sorcery, and flippers</p><p class="small lore">${LORE.title}</p>
-    <button class="btn big" id="new">New Run</button>${saved ? '<button class="btn" id="cont">Continue Run</button>' : ''}
+    <button class="btn big" id="new">New Run</button>${saved ? '<button class="btn" id="cont">Continue Run</button>' : ''}<button class="btn" id="achbtn">🏆 Achievements <small>${(() => { const a = achState(); return ACHIEVEMENTS.filter(x => a.got[x.id]).length + '/' + ACHIEVEMENTS.length; })()}</small></button>
     <details class="how"><summary><b>How it works</b></summary> Journey across a branching map. Every battle is a pinball table (this is normal). Complete each battle's quest. Your health AND your pouch of balls carry across the whole run: run out of either and the saga ends.
     Enemies run onto the table, wind up, and fire at your pilot capsule — smash them with the ball. Drains hurt too.
     Win tables for gold, upgrades, potions and relics that stack into builds: kickbacks, multipliers, extra balls, last-ball martyr, elemental.</details>`, 'title');
-  el.querySelector('#new').onclick = charScreen;
+  el.querySelector('#new').onclick = charScreen; el.querySelector('#achbtn').onclick = achScreen;
   if (saved) el.querySelector('#cont').onclick = () => { RUN = saved; mapScreen(); };
 }
 function charScreen() {
@@ -262,8 +296,9 @@ function tableIntro(n, r) {
   el.querySelector('#go').onclick = () => { el.querySelector('.splash').classList.add('flash'); setTimeout(() => playTable(n), 450); };
 }
 function playTable(n) {
-  app().innerHTML = topbar() + `<div class="tablescreen"><div class="cvwrap"><canvas></canvas></div><div class="hud"></div></div>`;
+  app().innerHTML = topbar() + `<div class="tablescreen"><div class="playcol"><div id="scorebar" class="scorebar"></div><div class="cvwrap"><canvas></canvas></div></div><div class="hud"></div></div>`;
   wireTips(app());
+  n._hp0 = RUN.hp;
   const t = new PinTable(RUN, n, info => tableDone(n, info));
   t.start(app().querySelector('canvas'), app().querySelector('.hud'));
 }
@@ -278,6 +313,7 @@ function tableDone(n, info) {
   const rewards = { upgrades: randomUpgrades(3), potion: Math.random() < 0.35 || (RUN.relics.includes('alchemist') && Math.random() < 0.5) ? rnd(Object.keys(POTIONS)) : null,
     relics: n.type === 'boss' ? [randomRelicId(['boss']), randomRelicId(['rare']), randomRelicId(['rare', 'uncommon'])].filter((v, i, a) => v && a.indexOf(v) === i) : n.type === 'elite' ? [randomRelicId(['common', 'uncommon', 'rare'])].filter(Boolean) : [] };
   if (n.type === 'elite' || n.type === 'boss') rewards.enchant = rnd(Object.keys(ENCHANTS));
+  achBattle(n, info);
   rewardScreen(n, info, gold, rewards);
 }
 function rewardScreen(n, info, gold, rw) {
@@ -371,7 +407,7 @@ function gameOver(why) {
   el.querySelector('#again').onclick = titleScreen;
 }
 function victory() {
-  clearSave();
+  clearSave(); achRunWon();
   const el = screen(`<h2 class="good">THE DARKNESS IS DRAINED</h2><p>The realm is saved. The bards will sing of your flipper technique for generations. ${RUN.kills} enemies defeated.</p>
     <div class="relics big">${RUN.relics.map(id => RELICS[id].icon).join(' ')}</div><button class="btn big" id="again">New Run</button>`);
   el.querySelector('#again').onclick = titleScreen;

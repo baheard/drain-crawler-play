@@ -13,7 +13,9 @@ function drawMonster(ctx, e, kind) {
   const pal = { goblin: ['#6cc24a', '#3e7a2a', '#c9e87a'], toad: ['#58b05a', '#2f6a38', '#e8e07a'], imp: ['#e8483a', '#8e1a22', '#ffb04a'], scorpion: ['#d9a441', '#8a5a1e', '#f3d27a'], troll: ['#8a9aa8', '#4a5866', '#c8d4dc'] }[kind];
   let [body, dark, belly] = pal;
   if (e.flash > 0) { body = '#fff'; belly = '#fff'; } else if (e.frozen > 0) { body = '#9fdcff'; dark = '#3a7aa8'; belly = '#e0f6ff'; }
-  ctx.save(); ctx.translate(e.x + shake, e.y + bob); ctx.scale(e.dir < 0 ? -1 : 1, 1);
+  ctx.save(); ctx.translate(e.x + shake, e.y + bob);
+  if (e.hitT > 0) { const k = e.hitT / 0.4, sq = Math.sin(k * Math.PI) * (e.hitBig ? 0.4 : 0.25); ctx.rotate((e.kx || 0) * k * 0.5); ctx.scale(1 + sq, 1 - sq * 0.8); }
+  ctx.scale(e.dir < 0 ? -1 : 1, 1);
   if (aim) ctx.scale(1.08, 0.92);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.strokeStyle = INK;
   // shadow
@@ -93,6 +95,61 @@ function eye(ctx, x, y, s, mad) {
   if (mad) { ctx.lineWidth = 2.5; ctx.beginPath(); ctx.moveTo(x - s, y - s * 1.3); ctx.lineTo(x + s, y - s * 0.7); ctx.stroke(); }
 }
 function eyes(ctx, x, y, r, mad) { eye(ctx, x - r * 0.12, y, r * 0.16, mad); eye(ctx, x + r * 0.22, y, r * 0.16, mad); }
+
+// ---------- hazards, mud, hit fx ----------
+function blobPath(ctx, h, t) {
+  if (!h.shape) { const R = rng(Math.floor(h.x * 7 + h.y * 13) + 1); h.shape = Array.from({ length: 11 }, () => ({ k: 0.78 + R() * 0.42, w: R() * 6 })); }
+  const n = h.shape.length; ctx.beginPath();
+  const pt = i => { const p = h.shape[(i + n) % n], a = (i / n) * Math.PI * 2, k = p.k + 0.04 * Math.sin(t * 1.3 + p.w); return [h.x + Math.cos(a) * h.r * k, h.y + Math.sin(a) * h.r * k * 0.85]; };
+  for (let i = 0; i <= n; i++) { const [x0, y0] = pt(i), [x1, y1] = pt(i + 1), mx = (x0 + x1) / 2, my = (y0 + y1) / 2; if (i === 0) ctx.moveTo(mx, my); else ctx.quadraticCurveTo(x0, y0, mx, my); }
+  ctx.closePath();
+}
+function drawBog(ctx, h, kind, t, slick) {
+  const mud = kind === 'mud';
+  ctx.save();
+  ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.translate(3, 4); blobPath(ctx, h, t); ctx.fill(); ctx.translate(-3, -4);
+  blobPath(ctx, h, t); const g = ctx.createRadialGradient(h.x - h.r * 0.2, h.y - h.r * 0.2, 2, h.x, h.y, h.r * 1.1);
+  if (slick) { g.addColorStop(0, '#9ad8ff'); g.addColorStop(1, '#3a6a8a'); }
+  else if (mud) { g.addColorStop(0, '#7a5426'); g.addColorStop(0.7, '#553612'); g.addColorStop(1, '#3a240a'); }
+  else { g.addColorStop(0, '#f3d27a'); g.addColorStop(1, '#c49a4a'); }
+  ctx.fillStyle = g; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3.5; ctx.stroke();
+  ctx.clip();
+  // swirls / ripples
+  ctx.strokeStyle = mud ? 'rgba(160,110,50,0.55)' : 'rgba(255,240,190,0.6)'; ctx.lineWidth = 2;
+  for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.ellipse(h.x + Math.sin(t * 0.4 + i * 2) * h.r * 0.3, h.y + Math.cos(t * 0.3 + i) * h.r * 0.2, h.r * (0.25 + i * 0.15), h.r * (0.12 + i * 0.07), i, 0.3, 2.6); ctx.stroke(); }
+  if (mud) { // bubbles that swell and pop
+    for (let i = 0; i < 4; i++) { const ph = (t * 0.7 + i * 0.27 + h.x * 0.01) % 1, a = i * 1.7 + h.y, bx = h.x + Math.cos(a) * h.r * 0.5, by = h.y + Math.sin(a) * h.r * 0.35, br = 2 + ph * 6;
+      if (ph < 0.9) { ctx.fillStyle = 'rgba(120,80,35,0.95)'; ctx.beginPath(); ctx.arc(bx, by, br, 0, 7); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.stroke(); ctx.fillStyle = 'rgba(255,230,180,0.6)'; ctx.beginPath(); ctx.arc(bx - br * 0.35, by - br * 0.35, br * 0.25, 0, 7); ctx.fill(); }
+      else { ctx.strokeStyle = 'rgba(200,150,80,0.8)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(bx, by, br * 1.4, 0, 7); ctx.stroke(); } } }
+  ctx.restore();
+}
+function drawMudCoat(ctx, b) {
+  const a = Math.min(1, b.mud); ctx.save(); ctx.beginPath(); ctx.arc(b.x, b.y, BR, 0, 7); ctx.clip();
+  ctx.globalAlpha = 0.55 + 0.4 * a; ctx.fillStyle = '#5a3a1a';
+  ctx.beginPath(); ctx.arc(b.x + 3, b.y + 3, BR * 0.9 * a + 2, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(b.x - 4, b.y + 1, BR * 0.45 * a + 1, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(b.x + 1, b.y - 5, BR * 0.35 * a + 1, 0, 7); ctx.fill();
+  ctx.restore();
+  ctx.globalAlpha = 0.9 * a; ctx.fillStyle = '#5a3a1a'; ctx.beginPath(); ctx.ellipse(b.x + 1, b.y + BR, 2.5, 4, 0, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+}
+function drawImpact(ctx, e) {
+  const k = e.hitT / 0.4, big = e.hitBig, R = (e.r + 10) * (big ? 1.5 : 1.15) * (1.15 - k * 0.3), n = big ? 10 : 8;
+  ctx.save(); ctx.translate(e.x - e.kx * e.r * 0.4, e.y - e.ky * e.r * 0.4); ctx.rotate(e.t * 3); ctx.globalAlpha = Math.min(1, k * 2.2);
+  ctx.beginPath(); for (let i = 0; i < n * 2; i++) { const rr = i % 2 ? R * 0.5 : R, a = (i / (n * 2)) * Math.PI * 2; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } ctx.closePath();
+  ctx.fillStyle = big ? '#ff7a2a' : '#ffe066'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke();
+  ctx.beginPath(); for (let i = 0; i < n * 2; i++) { const rr = (i % 2 ? R * 0.5 : R) * 0.55, a = (i / (n * 2)) * Math.PI * 2; ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); } ctx.closePath(); ctx.fillStyle = '#fff6c0'; ctx.fill();
+  ctx.restore();
+  if (big && k > 0.4) { ctx.save(); ctx.globalAlpha = Math.min(1, (k - 0.4) * 3); ctx.font = '22px "Luckiest Guy", "Fredoka", system-ui'; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+    const w = ['POW!', 'BONK!', 'WHAM!', 'SMACK!'][Math.floor(e.t * 7) % 4]; ctx.translate(e.x + e.kx * 20, e.y - e.r - 26); ctx.rotate(-0.2);
+    ctx.strokeStyle = INK; ctx.lineWidth = 6; ctx.strokeText(w, 0, 0); ctx.fillStyle = '#ffd84a'; ctx.fillText(w, 0, 0); ctx.restore(); }
+}
+function drawDizzy(ctx, e, t) {
+  const k = e.hitT / 0.4; ctx.save(); ctx.globalAlpha = Math.min(1, k * 2.5);
+  for (let i = 0; i < 3; i++) { const a = t * 8 + i * 2.1, x = e.x + Math.cos(a) * e.r * 0.8, y = e.y - e.r * 0.9 + Math.sin(a) * e.r * 0.25;
+    ctx.beginPath(); for (let j = 0; j < 10; j++) { const rr = j % 2 ? 2.2 : 5, aa = (j / 10) * Math.PI * 2 - Math.PI / 2; ctx.lineTo(x + Math.cos(aa) * rr, y + Math.sin(aa) * rr); } ctx.closePath();
+    ctx.fillStyle = '#ffe066'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.stroke(); }
+  ctx.restore();
+}
 
 // ---------- forest art helpers ----------
 function rng(seed) { return () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }; }
@@ -214,7 +271,7 @@ class PinTable {
     this.ballSaveTime = this.s.noSave ? 0 : this.s.ballSave; this.saveUntil = 0; this.saveArmed = false;
     this.magnet = false; this.siren = false; this.flipLen = 62; this.ptype = (this.run.paddleType) || null;
     if (this.ptype === 'long') { this.flipLen = 74; this.flipPower *= 0.85; } else if (this.ptype === 'gilded') this.flipLen = 55; this.hazardScale = 1; this.slickMud = false;
-    this.enemies = []; this.dmgFloats = []; this.blood = []; this.splats = []; this.slowHeavy = false; this.dmgMult = 1; this.shots = []; this.enemyRate = 1; this.enemyHp = 1; this.enemyT = 4 + 4 * Math.max(0, 1 - (node.floor || 0) / 12); this.enemyKills = 0;
+    this.enemies = []; this.mudFx = []; this.dmgFloats = []; this.blood = []; this.splats = []; this.slowHeavy = false; this.dmgMult = 1; this.shots = []; this.enemyRate = 1; this.enemyHp = 1; this.enemyT = 4 + 4 * Math.max(0, 1 - (node.floor || 0) / 12); this.enemyKills = 0;
     this.reflect = false; this.dmgTaken = 1; this.drainHeals = 0; this.enemyDmg = 3 + (node.floor || 0) * 0.7;
     this.elem = { chain: 0, burn: false, poison: false, frost: false };
     this.abilityCd = 0; this.wind = 0;
@@ -238,7 +295,7 @@ class PinTable {
   count(k) { return (this.counters[k] = (this.counters[k] || 0) + 1); }
   req(n) { return Math.max(1, Math.round(n * this.s.multReq)); }
   isLast() { return this.reserve <= 0 && this.balls.length === 1; }
-  multTotal() { return this.s.mult + this.tableMult; }
+  multTotal() { const m = this.s.mult + this.tableMult; if (!(this.peakMult >= m)) this.peakMult = m; if (!(this.peakBalls >= this.balls.length)) this.peakBalls = this.balls.length; return m; }
   addMult(x, label) { this.tableMult += x; this.float('+' + x + ' MULT' + (label ? ' ' + label : ''), 222, 520, '#f4c'); }
   addKick(n, label) { this.kickCharges += n; this.float('+' + n + ' KICK' + (label ? ' ' + label : ''), 222, 560, '#7f7'); }
   addGold(n) { if (this.buffs.appraise > 0) n *= 2; this.goldEarned += n; this.float('+' + n + 'g', 222, 600, '#fd3'); }
@@ -330,13 +387,14 @@ class PinTable {
     if (!this.won || this.over || this.cashing > 0) return;
     const quick = this.quickWindow() > 0;
     this.quickUsed = quick;
+    if (quick) { this.banner('QUICK ESCAPE!'); this.finish(true); return; }
     this.cashing = this.cashTotal = quick ? QUICK_ESCAPE_TIME : CASHOUT_TIME;
     this.banner(quick ? 'QUICK ESCAPE!' : CASHOUT_LABEL + '…');
   }
   finish(cashed) {
     if (this.over) return; this.over = true; this.paused = false; this.renderPause();
     const win = this.won && this.run.hp > 0;
-    const info = { win, dead: this.run.hp <= 0, score: this.score, target: this.target, unused: this.reserve + (this.balls.length > 0 ? 1 : 0), gold: this.goldEarned, kills: this.enemyKills, chapter: this.chapter, chapters: this.chapters.length, glory: 0, quick: this.quickUsed, notes: [] };
+    const info = { win, dead: this.run.hp <= 0, score: this.score, target: this.target, unused: this.reserve + (this.balls.length > 0 ? 1 : 0), gold: this.goldEarned, kills: this.enemyKills, chapter: this.chapter, chapters: this.chapters.length, glory: 0, quick: this.quickUsed, perfects: this.skill ? this.skill.perfects : 0, peakMult: this.peakMult || 0, peakBalls: this.peakBalls || 0, notes: [] };
     this.s.balls = info.unused; // the pouch carries over
     if (win) {
       // glory gold: points scored after the quest is complete
@@ -417,7 +475,9 @@ class PinTable {
   damageEnemy(e, dmg, ball, source) {
     if (e.dead) return;
     if (source !== 'ball') dmg = Math.round(dmg * DMG_UNIT * this.dmgMult);
-    e.hp -= dmg; e.flash = 0.15;
+    e.hp -= dmg; e.flash = 0.15; e.hitT = 0.4; e.hitBig = dmg >= DMG_UNIT * 1.6 || dmg >= e.maxHp;
+    { const bv = ball ? Math.hypot(ball.vx, ball.vy) : 0; e.kx = bv ? ball.vx / bv : 0; e.ky = bv ? ball.vy / bv : -1;
+      if (ball) { e.x = Math.max(30, Math.min(415, e.x + e.kx * (e.hitBig ? 14 : 8))); e.y0 = (e.y0 ?? e.y) + e.ky * (e.hitBig ? 8 : 4); } }
     if (SETTINGS.gore) this.spurt(e.x, e.y, Math.min(14, 3 + dmg / 3), ball);
     if (SETTINGS.dmgNums) { const big = dmg >= e.maxHp || dmg >= DMG_UNIT * 1.6, weak = source === 'ball' && dmg < DMG_UNIT * 0.7;
       this.dmgFloats.push({ text: String(dmg), x: e.x + (Math.random() - 0.5) * 14, y: e.y - e.r - 6, life: 0.9, col: weak ? '#c9c2d8' : big ? '#ff5a3c' : '#ffd84a', size: weak ? 15 : big ? 26 : 19 }); }
@@ -448,7 +508,7 @@ class PinTable {
     this.enemyT -= dt * this.enemyRate;
     if (this.enemyT <= 0 && this.enemies.length < 5) { this.spawnEnemy(); this.enemyT = 6 + Math.random() * 5; }
     for (const e of this.enemies) {
-      e.t += dt; e.flash -= dt;
+      e.t += dt; e.flash -= dt; if (e.hitT > 0) e.hitT -= dt;
       if (e.frozen > 0) { e.frozen -= dt; continue; }
       if (e.state === 'run') {
         e.x += e.dir * e.speed * (e.hp <= e.maxHp / 2 ? 0.65 : 1) * dt; e.y = e.y0 + Math.abs(Math.sin(e.t * 9)) * -4;
@@ -522,9 +582,12 @@ class PinTable {
     if (this.Z.hazard === 'wind') this.wind = Math.sin(this.time * 0.6) * 260 * this.hazardScale;
     for (const f of this.floats) { f.life -= rdt; f.y -= 40 * rdt; }
     this.floats = this.floats.filter(f => f.life > 0);
+    for (const m of this.mudFx) { ctx.globalAlpha = Math.min(1, m.life * 4); ctx.fillStyle = '#5a3a1a'; ctx.beginPath(); ctx.arc(m.x, m.y, m.s, 0, 7); ctx.fill(); } ctx.globalAlpha = 1;
     for (const d of this.blood) { d.vy += 900 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.life -= dt;
       if (d.life <= 0 && SETTINGS.gore && Math.random() < 0.25 && this.splats.length < 40) this.splats.push({ x: d.x, y: d.y, r: 2 + Math.random() * 3, life: 5, seed: Math.random() * 1000, drop: true }); }
     this.blood = this.blood.filter(d => d.life > 0);
+    for (const m of this.mudFx) { m.vy += 600 * dt; m.x += m.vx * dt; m.y += m.vy * dt; m.life -= dt; } this.mudFx = this.mudFx.filter(m => m.life > 0);
+    for (const b of this.balls) if (b.mud > 0) { b.mud -= dt * 0.45; if (Math.random() < b.mud * 0.3 && Math.hypot(b.vx, b.vy) > 200) this.mudFx.push({ x: b.x, y: b.y, vx: -b.vx * 0.1, vy: -b.vy * 0.1, life: 0.3, s: 1.5 + Math.random() * 1.5 }); }
     for (const sp of this.splats) sp.life -= dt; this.splats = this.splats.filter(sp => sp.life > 0);
     for (const e of this.enemies) if (SETTINGS.gore && e.hp <= e.maxHp / 2 && !e.dead) { e.drip = (e.drip || 0) - dt; if (e.drip <= 0) { e.drip = 0.35 + Math.random() * 0.3; this.blood.push({ x: e.x + (Math.random() - 0.5) * e.r, y: e.y + e.r * 0.3, vx: 0, vy: 20, life: 0.35, s: 2 }); } }
     for (const f of this.dmgFloats) { f.life -= dt; f.y -= 40 * dt; } this.dmgFloats = this.dmgFloats.filter(f => f.life > 0);
@@ -582,6 +645,7 @@ class PinTable {
           if (hz === 'mud' || hz === 'sand') {
             if (this.slickMud) { b.vx *= 1 + 1.2 * dt; b.vy *= 1 + 1.2 * dt; }
             else { const k = Math.exp(-(hz === 'mud' ? 4 : 3) * this.hazardScale * dt); b.vx *= k; b.vy *= k; }
+            if (hz === 'mud') { b.mud = Math.min(1, (b.mud || 0) + 3 * dt); if (Math.random() < 0.5) this.mudFx.push({ x: b.x, y: b.y, vx: (Math.random() - 0.5) * 80, vy: -40 - Math.random() * 80, life: 0.4, s: 2 + Math.random() * 2 }); }
           } else if (hz === 'lava' && (h.phase % 4) > 3.2) { b.vy -= 2600 * this.hazardScale * dt; b.vx += (Math.random() - 0.5) * 4000 * this.hazardScale * dt; }
         }
       }
@@ -894,8 +958,9 @@ class PinTable {
     for (const h of this.hazards) {
       const hz = Z.hazard, erupt = hz === 'lava' && (h.phase % 4) > 3.2;
       const col = hz === 'mud' ? 'rgba(90,70,30,0.55)' : hz === 'sand' ? 'rgba(220,180,90,0.35)' : erupt ? 'rgba(255,120,30,0.8)' : 'rgba(255,70,20,' + (0.2 + 0.15 * ((h.phase % 4) / 4)) + ')';
-      ctx.fillStyle = col; ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, 7); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.font = '13px "Fredoka", system-ui'; ctx.fillText(this.slickMud ? 'SLICK' : hz.toUpperCase(), h.x, h.y + 4);
+      if (hz === 'mud' || hz === 'sand') drawBog(ctx, h, hz, this.time, this.slickMud);
+      else { ctx.fillStyle = col; blobPath(ctx, h, this.time); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke(); }
+      if (this.slickMud) { ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.font = '13px "Fredoka", system-ui'; ctx.fillText('SLICK', h.x, h.y + 4); }
     }
     if (this.wind) { ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.font = '14px "Fredoka", system-ui'; ctx.fillText((this.wind > 0 ? 'WIND →' : '← WIND') + ' ' + Math.abs(Math.round(this.wind / 26)), 222, 470); }
     // walls
@@ -966,7 +1031,9 @@ class PinTable {
     // enemies & shots
     ctx.textBaseline = 'middle';
     for (const e of this.enemies) {
+      if (e.hitT > 0) drawImpact(ctx, e);
       drawMonster(ctx, e, this.Z.enemy.kind || 'goblin');
+      if (e.hitT > 0) drawDizzy(ctx, e, this.time);
       if (SETTINGS.hpBars && e.hp < e.maxHp) { ctx.fillStyle = INK; ctx.fillRect(e.x - 16, e.y - e.r - 12, 32, 6); ctx.fillStyle = '#ff4d6d'; ctx.fillRect(e.x - 15, e.y - e.r - 11, 30 * Math.max(0, e.hp) / e.maxHp, 4); }
       if (e.state === 'aim') {
         const frac = 1 - e.aim / e.windup, urgent = e.aim < 1.5;
@@ -1000,6 +1067,7 @@ class PinTable {
       if (col !== '#eee') { ctx.fillStyle = col; ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.arc(b.x, b.y, BR + 6, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
       ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(b.x, b.y, BR, 0, 7); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
       ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(b.x - BR * 0.35, b.y - BR * 0.4, BR * 0.3, BR * 0.18, -0.6, 0, 7); ctx.fill();
+      if (b.mud > 0) drawMudCoat(ctx, b);
     }
     // Perfect Start targets
     { const sk = this.skill, ready = this.balls.some(b => b.inLane() && b.y > 740 && b.auto < 0), pulse = 0.5 + 0.5 * Math.sin(this.time * 8);
@@ -1079,6 +1147,7 @@ class PinTable {
     }
     const $ = id => H.querySelector('#' + id);
     $('hs').textContent = fmt(this.score);
+    { const sb = document.getElementById('scorebar'); if (sb) { if (!sb.firstChild) sb.innerHTML = '<span class="sb-score"></span><span class="sb-mult"></span><span class="sb-balls"></span>'; sb.children[0].textContent = fmt(this.score); sb.children[1].textContent = '×' + (+this.multTotal().toFixed(2)); sb.children[2].textContent = '●'.repeat(this.balls.length) + '○'.repeat(Math.max(0, this.reserve)); } }
     const cur = this.chapters[this.chapter];
     $('hch').innerHTML = (this.side ? `<div class="ch side ${this.side.done ? 'done' : ''}"><span>Side:</span> ${this.side.icon} ${kw(this.side.label)} → ${this.side.rewardLabel} <b>${this.side.done ? '✔' : this.side.got + '/' + this.side.n}</b></div>` : '') + this.chapters.map((c, i) => `<div class="ch ${i < this.chapter ? 'done' : i === this.chapter ? 'cur' : ''}"><span>${['I', 'II', 'III', 'IV'][i]}.</span> ${c.icon} ${kw(c.label)}${i === this.chapter ? ` <b>${c.kind === 'score' ? fmt(c.got) + '/' + fmt(c.n) : c.got + '/' + c.n}</b>` : i < this.chapter ? ' ✔' : ''}</div>`).join('');
     $('ht').textContent = this.won ? 'Glory gold so far: +' + Math.floor((this.score - this.wonScore) / (this.target / 10)) + (this.quickWindow() <= 0 ? ' · lingering: −1 HP / ' + (LINGER_DRAIN_EVERY / this.lingerRate) + 's' : '') : 'points';

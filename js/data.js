@@ -3,8 +3,8 @@
 
 // How long cashing out takes. The ball stays live the whole time, so you can't bail at the last second.
 const CASHOUT_TIME = 10;          // normal departure
-const QUICK_ESCAPE_TIME = 2.5;    // departure if you leave right away
-const QUICK_ESCAPE_WINDOW = 5;    // seconds after the quest completes that quick escape is offered
+const QUICK_ESCAPE_TIME = 0;      // quick escape is instant
+const QUICK_ESCAPE_WINDOW = 3;    // seconds after the quest completes that quick escape is offered
 const PROVING_GROUNDS = 2;        // first N battles: unlimited kickbacks both sides, drains cost nothing
 const SEALED_ACTS = 1;            // in acts 1..N the outlanes are sealed: balls can only drain down the center
 const CHAOS_FROM_ACT = 3;         // from this act on, every battle gets a random curse
@@ -322,3 +322,41 @@ const GLOSSARY = [
   { re: /perfect starts?|skill shots?/i, name: 'Perfect Start', text: 'A skill shot on every launch: hit the gold ★ lane, make a full orbit, or release the plunger inside the gold band (depends on the battle). Pays points and +0.5 Mult.' },
   { re: /\bcurses?\b/i, name: 'Curse', text: 'A battle modifier that makes the table harder.' },
 ];
+
+// ===== Achievements: permanent, across all runs. ev = when checked ('table' after a won battle, 'run' on victory).
+// c = { n (node), info (battle result), run (RUN), hero (char id), life (lifetime totals) }
+const ACHIEVEMENTS = [
+  // --- general ---
+  { id: 'first_win', icon: '⚔', name: 'It Begins', desc: 'Win your first battle.', ev: 'table', check: c => true },
+  { id: 'flawless', icon: '💎', name: 'Untouched', desc: 'Win a battle without losing any HP.', ev: 'table', check: c => c.hpLost === 0 },
+  { id: 'overkill', icon: '💥', name: 'Overkill', desc: 'Finish a battle with 3× the target score.', ev: 'table', check: c => c.info.score >= c.info.target * 3 },
+  { id: 'quick_exit', icon: '⚡', name: 'Already Gone', desc: 'Leave a battle with a Quick Escape.', ev: 'table', check: c => c.info.quick },
+  { id: 'glory_hog', icon: '👑', name: 'Glory Hog', desc: 'Earn 20 glory gold by lingering in one battle.', ev: 'table', check: c => c.info.glory >= 20 },
+  { id: 'multiball3', icon: '🎱', name: 'Juggler', desc: 'Have 3 balls in play at once.', ev: 'table', check: c => c.info.peakBalls >= 3 },
+  { id: 'mult10', icon: '✖', name: 'Exponential', desc: 'Reach ×10 Mult.', ev: 'table', check: c => c.info.peakMult >= 10 },
+  { id: 'slayer10', icon: '🗡', name: 'Massacre', desc: 'Slay 10 enemies in one battle.', ev: 'table', check: c => c.info.kills >= 10 },
+  { id: 'perfect3', icon: '🎯', name: 'Hat Trick', desc: 'Land 3 Perfect Starts in one battle.', ev: 'table', check: c => c.info.perfects >= 3 },
+  { id: 'elite', icon: '💀', name: 'Elite Slayer', desc: 'Defeat an elite.', ev: 'table', check: c => c.n.type === 'elite' },
+  { id: 'boss', icon: '🐉', name: 'Bossfight', desc: 'Defeat a boss.', ev: 'table', check: c => c.n.type === 'boss' },
+  { id: 'act3', icon: '🏔', name: 'The Final Act', desc: 'Reach Act 3.', ev: 'table', check: c => c.run.act >= 3 },
+  { id: 'rich', icon: '💰', name: 'Treasury', desc: 'Hold 500 gold at once.', ev: 'table', check: c => c.run.gold >= 500 },
+  { id: 'relics10', icon: '🏺', name: 'Collector', desc: 'Own 10 relics in one run.', ev: 'table', check: c => c.run.relics.length >= 10 },
+  { id: 'kills100', icon: '☠', name: 'Body Count', desc: 'Slay 100 enemies across all runs.', ev: 'table', check: c => c.life.kills >= 100 },
+  { id: 'saga', icon: '📜', name: 'The Saga Is Told', desc: 'Win a run.', ev: 'run', check: c => true },
+  { id: 'all_heroes', icon: '🌟', name: 'Every Legend', desc: 'Win a run with every hero.', ev: 'run', check: c => Object.keys(CHARACTERS).every(h => (c.life.wins || {})[h]) },
+  // --- per hero: a signature feat, a boss, and a full run ---
+  { hero: 'bruiser', id: 'brakka_flawless_boss', icon: '🪓', name: 'Did Not Flinch', desc: 'Brakka: defeat a boss without losing HP.', ev: 'table', check: c => c.n.type === 'boss' && c.hpLost === 0 },
+  { hero: 'trickster', id: 'vesh_mult', icon: '🗡', name: 'Grand Larceny', desc: 'Vesh: reach ×15 Mult.', ev: 'table', check: c => c.info.peakMult >= 15 },
+  { hero: 'martyr', id: 'ondine_last', icon: '🕯', name: 'The Last Candle', desc: 'Ondine: win a battle with 1 or fewer balls left in your pouch.', ev: 'table', check: c => c.run.stats.balls - (c.info.ballGain || 0) <= 1 },
+  { hero: 'kestrel', id: 'kestrel_perfect5', icon: '🏹', name: 'Never Misses', desc: 'Kestrel: land 5 Perfect Starts in one battle.', ev: 'table', check: c => c.info.perfects >= 5 },
+  { hero: 'stormcaller', id: 'thale_slayer', icon: '🌩', name: 'Thunderstruck', desc: 'Thale: slay 15 enemies in one battle.', ev: 'table', check: c => c.info.kills >= 15 },
+  { hero: 'grisk', id: 'grisk_rich', icon: '🪙', name: 'Dragon Hoard', desc: 'Grisk: hold 400 gold at once.', ev: 'table', check: c => c.run.gold >= 400 },
+  { hero: 'oswin', id: 'oswin_flawless3', icon: '🛡', name: 'Regulation Defense', desc: 'Oswin: win 3 battles in a row without losing HP.', ev: 'table', check: c => (c.run.flawlessStreak || 0) >= 3 },
+  { hero: 'nettle', id: 'nettle_slayer', icon: '🌿', name: 'Blight Upon Thee', desc: 'Mother Nettle: slay 12 enemies in one battle.', ev: 'table', check: c => c.info.kills >= 12 },
+  { hero: 'fenwick', id: 'fenwick_overkill', icon: '🍯', name: 'Patience Rewarded', desc: 'Fenwick: finish a battle with 5× the target score.', ev: 'table', check: c => c.info.score >= c.info.target * 5 },
+];
+for (const h of Object.keys(CHARACTERS)) {
+  const c = CHARACTERS[h], short = c.name.split(/[ ,]/)[0] === 'Sir' || c.name.split(/[ ,]/)[0] === 'Mother' || c.name.split(/[ ,]/)[0] === 'Dame' || c.name.split(/[ ,]/)[0] === 'Sister' || c.name.split(/[ ,]/)[0] === 'Glue-Bishop' ? c.name.split(/[ ,]/).slice(0, 2).join(' ') : c.name.split(/[ ,]/)[0];
+  ACHIEVEMENTS.push({ hero: h, id: h + '_boss1', icon: c.icon, name: short + ': First Boss', desc: short + ': defeat a boss.', ev: 'table', check: x => x.n.type === 'boss' });
+  ACHIEVEMENTS.push({ hero: h, id: h + '_win', icon: '🏆', name: short + "'s Saga", desc: short + ': win a run.', ev: 'run', check: x => true });
+}
