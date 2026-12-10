@@ -174,7 +174,7 @@ const ACT_ZONES = [['arcade', 'swamp', 'jungle', 'village'], ['lava', 'desert', 
 
 // Table layouts. Playfield x 20..425, y 60..540 is free for layout content.
 const LAYOUTS = {
-  classic: { name: 'Neon Classic', bumpers: [[170, 215, 24], [275, 215, 24], [222, 295, 24]], lanes: [172, 222, 272], drops: [{ a: [34, 300], b: [48, 400], n: 3 }], spinners: [[392, 330, 36]], hazards: [[222, 440, 55]],
+  classic: { name: "The King's Road", bumpers: [[170, 215, 24], [275, 215, 24], [222, 295, 24]], lanes: [172, 222, 272], drops: [{ a: [34, 300], b: [48, 400], n: 3 }], spinners: [[392, 330, 36]], hazards: [[222, 440, 55]],
     // TRIAL ramp, laid out like a real left ramp (e.g. Ghostbusters): the mouth sits on the left edge, just inside the orbit,
     // facing the right flipper (a cross-table shot). It climbs the left side, crosses over the top lanes, and a wire brings it
     // down the right side into the right inlane, back to the right flipper so the shot can be repeated.

@@ -2,7 +2,41 @@
 // ===== Test Lab: a searchable list of every table, relic, potion, hero, ability and enchantment, =====
 // ===== with buttons to jump straight into any table and to give yourself any item.            =====
 // A lab run is marked RUN.lab: it is never saved and never earns achievements, so it can't touch a real run.
-const LAB = { hero: 'bruiser', enemies: true, type: 'table', act: 1, q: '', open: { tables: true } };
+const LAB = { hero: 'bruiser', enemies: true, type: 'table', act: 1, q: '', open: { tables: true }, stash: null };
+
+// Floating 🧪 button on every screen. From a real run it parks the run (and stops a battle in progress);
+// "← Back" in the lab puts it back exactly where it was (a battle restarts from its intro, like Continue).
+function labOpen() {
+  const t = window.DC && DC.t, inBattle = t && !t.stopped && !t.over && document.querySelector('.tablescreen');
+  if (RUN && !RUN.lab) {
+    if (inBattle && !RUN.lab) {
+      const b = document.getElementById('lab-fab');
+      if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = '🧪 Leave battle? Click again'; setTimeout(() => { delete b.dataset.arm; labFab(); }, 2500); return; }
+    }
+    LAB.stash = RUN;
+  }
+  if (inBattle) t.stop();
+  labScreen();
+}
+function labBack() {
+  const t = window.DC && DC.t; if (t && !t.stopped) t.stop();
+  if (LAB.stash) { RUN = LAB.stash; LAB.stash = null;
+    if (RUN.inBattle) { // restart the battle from the pre-battle save, like Continue, so HP/balls lost in the abandoned attempt come back
+      try { const sv = JSON.parse(localStorage.getItem(SAVE_KEY)); if (sv && sv.inBattle) RUN = sv; } catch (e) { }
+      return tableIntro(RUN.map[RUN.row][RUN.col], RUN.row); }
+    return RUN.row >= 0 || RUN.map ? mapScreen() : titleScreen(); }
+  RUN = null; titleScreen();
+}
+function labFab() {
+  let b = document.getElementById('lab-fab');
+  if (!b) { b = document.createElement('button'); b.id = 'lab-fab'; b.title = 'Test Lab: every table and item';
+    b.style.cssText = 'position:fixed;right:10px;bottom:10px;z-index:50;font:700 14px "Fredoka",system-ui;padding:6px 10px;border:3px solid #14081f;border-radius:10px;background:#7a4ad0;color:#fff;box-shadow:0 3px 0 #14081f;cursor:pointer;opacity:.85';
+    b.onclick = e => { e.stopPropagation(); labOpen(); b.blur(); }; document.body.appendChild(b); }
+  delete b.dataset.arm; b.textContent = '🧪 Lab';
+  b.style.display = document.querySelector('.lab') ? 'none' : '';
+}
+new MutationObserver(() => labFab()).observe(document.getElementById('app'), { childList: true });
+labFab();
 
 function labRun(charId) {
   const c = CHARACTERS[charId], stats = BASE_STATS(); stats.hp = 75; c.setup(stats);
@@ -80,7 +114,7 @@ function labScreen() {
       <label>Act <select id="lab-act"><option>1</option><option>2</option><option>3</option></select></label>
       <label><input type="checkbox" id="lab-en"${LAB.enemies ? ' checked' : ''}> monsters</label>
       <button class="btn" id="lab-open">Expand all</button><button class="btn" id="lab-close">Collapse all</button>
-      <button class="btn" id="lab-reset">Reset kit</button><button class="btn" id="lab-back">← Title</button>
+      <button class="btn" id="lab-reset">Reset kit</button><button class="btn" id="lab-back">${LAB.stash ? '← Back to my run' : '← Title'}</button>
     </div>
     <p class="kit">Current kit: ${kit}</p>
     ${sections.map(([id, title, items]) => `<details data-sec="${id}"${LAB.open[id] ? ' open' : ''}><summary>${title} <small class="lab-count">(${items.length})</small></summary>${items.join('')}</details>`).join('')}
@@ -103,7 +137,7 @@ function labScreen() {
   el.querySelector('#lab-act').onchange = e => { LAB.act = +e.target.value; RUN.act = LAB.act; };
   el.querySelector('#lab-en').onchange = e => { LAB.enemies = e.target.checked; };
   el.querySelector('#lab-reset').onclick = () => { labRun(LAB.hero); labScreen(); };
-  el.querySelector('#lab-back').onclick = () => { RUN = null; titleScreen(); };
+  el.querySelector('#lab-back').onclick = labBack;
   el.querySelectorAll('.lab-go').forEach(b => b.onclick = () => labBattle(b.dataset.z, b.dataset.l));
   el.querySelectorAll('.lab-hero').forEach(b => b.onclick = () => { LAB.hero = b.dataset.h; labRun(LAB.hero); labScreen(); });
   el.querySelectorAll('.lab-give').forEach(b => b.onclick = () => {
