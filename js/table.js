@@ -147,7 +147,26 @@ function drawBog(ctx, h, kind, t, slick) {
       else { ctx.strokeStyle = 'rgba(200,150,80,0.8)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(bx, by, br * 1.4, 0, 7); ctx.stroke(); } } }
   ctx.restore();
 }
-function drawMudCoat(ctx, b) {
+// Mud coat on a ball (5 levels): 1 = two spots, 2 = four spots, 3 = spotted + thin coat, 4 = thick coat + one drip, 5 = fully caked with drips. Splotches roll with the ball (b.rot).
+const MUD_SPOTS = [[0.45, 0.2, 0.42], [-0.5, -0.1, 0.38], [0.05, 0.6, 0.36], [-0.2, -0.55, 0.34], [0.6, -0.45, 0.3], [-0.6, 0.5, 0.32]];
+function drawMud(ctx, b, t) {
+  const lvl = b.mud, pop = b.mudPop > 0 ? b.mudPop / 0.35 : 0, R = BR * (1 + 0.35 * pop);
+  ctx.save(); ctx.translate(b.x, b.y);
+  const coat = [0, 0, 0, 0.35, 0.6, 0.88][Math.min(5, lvl)], grow = [1, 1, 1, 1, 1.15, 1.3][Math.min(5, lvl)], drips = [0, 0, 0, 0, 1, 3][Math.min(5, lvl)];
+  if (coat) { ctx.fillStyle = `rgba(92,62,26,${coat})`; ctx.beginPath(); ctx.arc(0, 0, R, 0, 7); ctx.fill(); }
+  ctx.save(); ctx.beginPath(); ctx.arc(0, 0, R, 0, 7); ctx.clip(); ctx.rotate(b.rot || 0);
+  const n = Math.min(6, lvl * 2); // 0 while only the "clean" flash is showing
+  for (let i = 0; i < n; i++) { const [sx, sy, sr] = MUD_SPOTS[i]; ctx.fillStyle = i % 2 ? '#5b3b17' : '#7a5326'; ctx.beginPath(); ctx.arc(sx * R, sy * R, sr * R * grow, 0, 7); ctx.fill(); }
+  ctx.restore();
+  for (let i = 0; i < drips; i++) { // drips hanging off the bottom
+    const dx = (drips === 1 ? 0 : (i - 1)) * R * 0.55, len = 3 + 2.5 * (0.5 + 0.5 * Math.sin(t * 5 + i * 2.1));
+    ctx.fillStyle = '#5b3b17'; ctx.beginPath(); ctx.ellipse(dx, R * 0.85 + len * 0.5, 2.2, len * 0.6 + 1, 0, 0, 7); ctx.fill();
+  }
+  ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.beginPath(); ctx.arc(0, 0, R, 0, 7); ctx.stroke();
+  if (b.mudHit > 0) { ctx.globalAlpha = b.mudHit / 0.25; ctx.strokeStyle = b.mud ? '#e8c590' : '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, R + 4 + (1 - b.mudHit / 0.25) * 10, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; }
+  ctx.restore();
+}
+function drawMudCoat(ctx, b) { // older one-step coat, kept for reference; balls use drawMud
   const a = Math.min(1, b.mud); ctx.save(); ctx.beginPath(); ctx.arc(b.x, b.y, BR, 0, 7); ctx.clip();
   ctx.globalAlpha = 0.55 + 0.4 * a; ctx.fillStyle = '#5a3a1a';
   ctx.beginPath(); ctx.arc(b.x + 3, b.y + 3, BR * 0.9 * a + 2, 0, 7); ctx.fill();
@@ -553,7 +572,7 @@ class PinTable {
     this.score = 0; this.tableMult = 0; this.reserve = this.s.balls; this.extraDrainDmg = 0;
     this.proving = (node.floor || 0) < PROVING_GROUNDS; this.sealed = (node.act || 1) <= SEALED_ACTS;
     this.balls = []; this.goldEarned = 0; this.kickCharges = 0;
-    this.kickL = { enabled: true, flash: 0 }; this.kickR = { enabled: false, flash: 0 };
+    this.kickL = { enabled: true, flash: 0 }; this.kickR = { enabled: false, flash: 0 }; this.kickC = { enabled: false, flash: 0 }; // kickC: center-drain kickback (Twin Springs in sealed acts)
     this.counters = {}; this.flags = {}; this.buffs = {}; this.floats = []; this.banners = []; this.zaps = [];
     this.time = 0; this.tilt = 0; this.tilted = false; this.combo = 0; this.comboT = 0;
     this.won = false; this.over = false; this.lastFired = false;
@@ -587,6 +606,20 @@ class PinTable {
   isLast() { return this.reserve <= 0 && this.balls.length === 1; }
   multTotal() { const m = this.s.mult + this.tableMult; if (!(this.peakMult >= m)) this.peakMult = m; if (!(this.peakBalls >= this.balls.length)) this.peakBalls = this.balls.length; return m; }
   addMult(x, label) { this.tableMult += x; this.float('+' + x + ' MULT' + (label ? ' ' + label : ''), 222, 520, '#f4c'); }
+  mudBurst(x, y, n, speed, col) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = speed * (0.4 + Math.random() * 0.8); this.mudFx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - speed * 0.3, life: 0.5 + Math.random() * 0.35, s: 2 + Math.random() * 2.5, col }); } if (this.mudFx.length > 200) this.mudFx.splice(0, this.mudFx.length - 200); }
+  muddy(b) { // a clean ball gets fully caked; a muddy one picks up one more layer
+    const was = b.mud || 0; if (was >= MUD_LEVELS) return;
+    b.mud = was ? was + 1 : MUD_LEVELS; b.mudPop = 0.35;
+    this.mudBurst(b.x, b.y, was ? 8 : 16, 260);
+    this.float(was ? 'RE-MUDDED' : 'MUDDY!', b.x, b.y - 22, '#c9a36a');
+  }
+  unmud(b) { // only a swinging flipper hit calls this
+    b.mud--; b.mudCd = 0.25; b.mudHit = 0.25;
+    const sp = Math.hypot(b.vx, b.vy) || 1;
+    for (let i = 0; i < 7; i++) { const v = 120 + Math.random() * 200; this.mudFx.push({ x: b.x, y: b.y, vx: -b.vx / sp * v + (Math.random() - 0.5) * 220, vy: -b.vy / sp * v + (Math.random() - 0.5) * 220, life: 0.6, s: 2.5 + Math.random() * 2 }); }
+    if (b.mud > 0) this.float('MUD ' + b.mud + '/' + MUD_LEVELS, b.x, b.y - 22, '#c9a36a');
+    else { this.mudBurst(b.x, b.y, 10, 300, '#fff6c8'); this.float('CLEAN!', b.x, b.y - 22, '#fff'); }
+  }
   addKick(n, label) { this.kickCharges += n; this.float('+' + n + ' KICK' + (label ? ' ' + label : ''), 222, 560, '#7f7'); }
   addGold(n) { if (this.buffs.appraise > 0) n *= 2; this.goldEarned += n; this.float('+' + n + 'g', 222, 600, '#fd3'); }
   buff(k, t) { this.buffs[k] = Math.max(this.buffs[k] || 0, t); this.banner({ golden: 'GOLDEN ×2', frenzy: 'FRENZY ×10!!', appraise: 'APPRAISE ×2 GOLD', bless: 'BENEDICTION', juice: 'BUMPER JUICE', slow: 'SLOW-MO', overdrive: 'OVERDRIVE ×3' }[k] || k); }
@@ -869,7 +902,7 @@ class PinTable {
     for (const sp of this.spinners) { sp.ang += sp.spin * dt * 20; sp.spin = Math.max(0, sp.spin - dt * 3); }
     for (const sa of this.saucers) if (sa.cool > 0) sa.cool -= dt;
     if (this.hoop) { this.hoop.flash -= dt; this.hoop.cool -= dt; }
-    this.orbit.cool -= dt; this.kickL.flash -= dt; this.kickR.flash -= dt;
+    this.orbit.cool -= dt; this.kickL.flash -= dt; this.kickR.flash -= dt; this.kickC.flash -= dt;
     for (const h of this.hazards) h.phase += dt;
     if (this.Z.hazard === 'wind') this.wind = Math.sin(this.time * 0.6) * 260 * this.hazardScale;
     for (const f of this.floats) { f.life -= rdt; f.y -= 40 * rdt; }
@@ -878,7 +911,7 @@ class PinTable {
       if (d.life <= 0 && SETTINGS.gore && Math.random() < 0.25 && this.splats.length < 40) this.splats.push({ x: d.x, y: d.y, r: 2 + Math.random() * 3, life: 5, seed: Math.random() * 1000, drop: true }); }
     this.blood = this.blood.filter(d => d.life > 0);
     for (const m of this.mudFx) { m.vy += 600 * dt; m.x += m.vx * dt; m.y += m.vy * dt; m.life -= dt; } this.mudFx = this.mudFx.filter(m => m.life > 0);
-    for (const b of this.balls) if (b.mud > 0) { b.mud -= dt * 0.45; if (Math.random() < b.mud * 0.3 && Math.hypot(b.vx, b.vy) > 200) this.mudFx.push({ x: b.x, y: b.y, vx: -b.vx * 0.1, vy: -b.vy * 0.1, life: 0.3, s: 1.5 + Math.random() * 1.5 }); }
+    for (const b of this.balls) if (b.mud > 0) { if (Math.random() < b.mud / MUD_LEVELS * 0.3 && Math.hypot(b.vx, b.vy) > 200) this.mudFx.push({ x: b.x, y: b.y, vx: -b.vx * 0.1, vy: -b.vy * 0.1, life: 0.3, s: 1.5 + Math.random() * 1.5 }); }
     for (const sp of this.splats) sp.life -= dt; this.splats = this.splats.filter(sp => sp.life > 0);
     for (const e of this.enemies) if (SETTINGS.gore && e.hp <= e.maxHp / 2 && !e.dead) { e.drip = (e.drip || 0) - dt; if (e.drip <= 0) { e.drip = 0.35 + Math.random() * 0.3; this.blood.push({ x: e.x + (Math.random() - 0.5) * e.r, y: e.y + e.r * 0.3, vx: 0, vy: 20, life: 0.35, s: 2 }); } }
     for (const f of this.dmgFloats) { f.life -= dt; f.y -= 40 * dt; } this.dmgFloats = this.dmgFloats.filter(f => f.life > 0);
@@ -886,6 +919,7 @@ class PinTable {
     for (const z of this.zaps) z.life -= rdt; this.zaps = this.zaps.filter(z => z.life > 0);
     for (const b of this.balls) {
       if (b.stickCd > 0) b.stickCd -= dt; if (b.boostT > 0) b.boostT -= dt; if (b.goldCd > 0) b.goldCd -= dt; if (b.venom > 0) b.venom -= dt;
+      if (b.mudCd > 0) b.mudCd -= dt; if (b.mudPop > 0) b.mudPop -= dt; if (b.mudHit > 0) b.mudHit -= dt; b.rot = (b.rot || 0) + (b.vx * dt) / BR;
       if (b.auto > 0) { b.auto -= dt; if (b.auto <= 0) { b.vy = -1650; b.auto = -1; } }
       if (b.captured > 0) {
         b.captured -= dt;
@@ -930,16 +964,20 @@ class PinTable {
         }
         if (this.siren && b.y > 380) { b.vx += (222 - b.x) * 2.2 * dt; b.vy += 300 * dt; }
         if (this.wind && b.y < 640) b.vx += this.wind * dt;
+        let inMud = false;
         for (const h of this.hazards) {
           const d = Math.hypot(b.x - h.x, b.y - h.y); if (d > h.r) continue;
           const hz = this.Z.hazard;
-          if (hz === 'ice') { if (!this.slickMud) { const k = 1 + 0.7 * this.hazardScale * dt; b.vx *= k; b.vy *= k; } b.icy = 0.6; }
+          if (hz === 'mud' && !this.slickMud) { inMud = true; if (Math.random() < 0.5) this.mudFx.push({ x: b.x, y: b.y, vx: (Math.random() - 0.5) * 80, vy: -40 - Math.random() * 80, life: 0.4, s: 2 + Math.random() * 2 }); }
+          else if (hz === 'ice') { if (!this.slickMud) { const k = 1 + 0.7 * this.hazardScale * dt; b.vx *= k; b.vy *= k; } b.icy = 0.6; }
           else if (hz === 'mud' || hz === 'sand' || hz === 'thicket') {
             if (this.slickMud) { b.vx *= 1 + 1.2 * dt; b.vy *= 1 + 1.2 * dt; }
             else { const k = Math.exp(-(hz === 'mud' ? 4 : hz === 'thicket' ? 3.5 : 3) * this.hazardScale * dt); b.vx *= k; b.vy *= k; }
-            if (hz === 'mud') { b.mud = Math.min(1, (b.mud || 0) + 3 * dt); if (Math.random() < 0.5) this.mudFx.push({ x: b.x, y: b.y, vx: (Math.random() - 0.5) * 80, vy: -40 - Math.random() * 80, life: 0.4, s: 2 + Math.random() * 2 }); }
           } else if (hz === 'lava' && (h.phase % 4) > 3.2) { b.vy -= 2600 * this.hazardScale * dt; b.vx += (Math.random() - 0.5) * 4000 * this.hazardScale * dt; }
         }
+        if (inMud && !b.inMudPatch) this.muddy(b); // coat on entering a patch, not every frame inside it
+        b.inMudPatch = inMud;
+        if (b.mud > 0) { const k = Math.exp(-MUD_DRAG * b.mud * this.hazardScale * dt); b.vx *= k; b.vy *= k; } // muddier = slower, everywhere
       }
       const ox = b.x, oy = b.y;
       b.x += b.vx * dt; b.y += b.vy * dt;
@@ -1032,6 +1070,7 @@ class PinTable {
         b.vx = rvx + j * nx + svx * pw; b.vy = rvy + j * ny + svy * pw;
         if (swing && b.shotX) { if (b.shotX > 1.05) this.float('×' + b.shotX.toFixed(1) + ' SHOT', b.x, b.y - 20, '#fc6'); b.shotX = 0; }
         if (this.ptype === 'gilded' && swing && !(b.goldCd > 0)) { b.goldCd = 0.4; this.addGold(1); }
+        if (swing && b.mud > 0 && !(b.mudCd > 0)) this.unmud(b);
         if (this.ptype === 'spiked') b.venom = 6;
         if (this.ptype === 'sticky' && !f.pressed && !swing && !(b.stickCd > 0) && t > 0.2 && !b.stuck) { b.stuck = { f, t, hold: 0 }; b.vx = 0; b.vy = 0; }
       }
@@ -1074,13 +1113,15 @@ class PinTable {
     if (b.y > 740 && b.y < 800 && b.vy > 0) {
       if (b.x > 20 && b.x < 60 && this.kickL.enabled) this.kick(b, 'L');
       else if (b.x > 385 && b.x < 425 && this.kickR.enabled) this.kick(b, 'R');
+      else if (b.x > 180 && b.x < 265 && this.kickC.enabled) this.kick(b, 'C');
     }
   }
   kick(b, side) {
     if (this.kickCharges <= 0 || this.tilted) return;
     this.kickCharges--;
-    b.x = side === 'L' ? 40 : 405; b.y = 770; b.vx = 0; b.vy = -this.kickPower;
-    (side === 'L' ? this.kickL : this.kickR).flash = 0.4;
+    if (side === 'C') { b.x = 222.5; b.y = 700; b.vx = (Math.random() - 0.5) * 120; b.vy = -this.kickPower; } // reappears above the flipper tips, fired up the middle
+    else { b.x = side === 'L' ? 40 : 405; b.y = 770; b.vx = 0; b.vy = -this.kickPower; }
+    ({ L: this.kickL, R: this.kickR, C: this.kickC })[side].flash = 0.4;
     this.fire('onKickback', b, side);
     this.hit('kickback', this.s.kickback, b.x, 720, b);
   }
@@ -1293,8 +1334,8 @@ class PinTable {
     for (const sa of this.saucers) { ctx.beginPath(); ctx.arc(sa.x, sa.y, 14, 0, 7); ctx.fillStyle = '#120a04'; ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 10; ctx.stroke(); ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 6; ctx.stroke(); ctx.strokeStyle = '#c08a4a'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(sa.x, sa.y, 15, 3.6, 5.6); ctx.stroke(); }
     ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.font = '13px "Fredoka", system-ui'; ctx.fillText('ORBIT', 240, 52);
     // kickbacks
-    for (const [k, x] of [[this.kickL, 40], [this.kickR, 405]]) {
-      if (!k.enabled) continue;
+    for (const [k, x] of [[this.kickL, 40], [this.kickR, 405], [this.kickC, 222.5]]) {
+      if (!k.enabled || (this.sealed && k !== this.kickC)) continue; // sealed outlanes can't kick
       const on = this.kickCharges > 0;
       ctx.fillStyle = k.flash > 0 ? '#fff' : on ? '#7f7' : 'rgba(120,255,120,0.2)';
       ctx.beginPath(); ctx.moveTo(x, 790); ctx.lineTo(x - 12, 812); ctx.lineTo(x + 12, 812); ctx.fill();
@@ -1360,7 +1401,7 @@ class PinTable {
       if (col !== '#eee') { ctx.fillStyle = col; ctx.globalAlpha = 0.35; ctx.beginPath(); ctx.arc(b.x, b.y, BR + 6, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
       ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(b.x, b.y, BR, 0, 7); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
       ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(b.x - BR * 0.35, b.y - BR * 0.4, BR * 0.3, BR * 0.18, -0.6, 0, 7); ctx.fill();
-      if (b.mud > 0) drawMudCoat(ctx, b);
+      if (b.mud > 0 || b.mudHit > 0) drawMud(ctx, b, this.time);
     }
     // Perfect Start targets
     { const sk = this.skill, ready = this.balls.some(b => b.inLane() && b.y > 740 && b.auto < 0), pulse = 0.5 + 0.5 * Math.sin(this.time * 8);
@@ -1389,7 +1430,7 @@ class PinTable {
       ctx.textBaseline = 'alphabetic'; }
     ctx.font = '17px "Luckiest Guy", "Fredoka", system-ui'; ctx.lineJoin = 'round';
     for (const f of this.floats) { ctx.globalAlpha = Math.min(1, f.life * 2); ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.strokeText(f.text, f.x, f.y); ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y); }
-    for (const m of this.mudFx) { ctx.globalAlpha = Math.min(1, m.life * 4); ctx.fillStyle = '#5a3a1a'; ctx.beginPath(); ctx.arc(m.x, m.y, m.s, 0, 7); ctx.fill(); } ctx.globalAlpha = 1;
+    for (const m of this.mudFx) { ctx.globalAlpha = Math.min(1, m.life * 4); ctx.fillStyle = m.col || '#5a3a1a'; ctx.beginPath(); ctx.arc(m.x, m.y, m.s, 0, 7); ctx.fill(); } ctx.globalAlpha = 1;
     for (const d of this.blood) { ctx.fillStyle = '#b3121f'; ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(d.x, d.y, d.s, 0, 7); ctx.fill(); ctx.stroke(); }
     for (const f of this.dmgFloats) { ctx.globalAlpha = Math.min(1, f.life * 2.5); ctx.font = f.size + 'px "Luckiest Guy", "Fredoka", system-ui'; ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.strokeText(f.text, f.x, f.y); ctx.fillStyle = f.col; ctx.fillText(f.text, f.x, f.y); }
     ctx.globalAlpha = 1;
@@ -1449,7 +1490,7 @@ class PinTable {
     $('hbar').className = this.won ? 'won' : '';
     $('hm').textContent = '×' + (+this.multTotal().toFixed(2));
     $('hb').textContent = '●'.repeat(this.balls.length) + '○'.repeat(Math.max(0, this.reserve));
-    $('hk').textContent = (this.kickCharges > 99 ? '∞' : this.kickCharges) + (this.kickR.enabled ? ' (L+R)' : ' (L)');
+    $('hk').textContent = (this.kickCharges > 99 ? '∞' : this.kickCharges) + (this.sealed ? (this.kickC.enabled ? ' (center)' : ' (sealed)') : this.kickR.enabled ? ' (L+R)' : ' (L)');
     $('hsh').textContent = this.run.hp + '/' + this.run.maxHp;
     const bf = Object.entries(this.buffs).filter(([k, v]) => v > 0).map(([k, v]) => `<span>${k} ${v.toFixed(1)}s</span>`);
     if (this.time < this.saveUntil) bf.push(`<span>ball save ${(this.saveUntil - this.time).toFixed(1)}s</span>`);

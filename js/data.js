@@ -6,6 +6,7 @@ const CASHOUT_TIME = 10;          // normal departure
 const QUICK_ESCAPE_TIME = 0;      // quick escape is instant
 const QUICK_ESCAPE_WINDOW = 3;    // seconds after the quest completes that quick escape is offered
 const PROVING_GROUNDS = 2;        // first N battles: unlimited kickbacks both sides, drains cost nothing
+const MUD_LEVELS = 5, MUD_DRAG = 0.21; // mud status: a patch coats the ball to MUD_LEVELS; each flipper hit knocks off one level; drag per level per second (× hazardScale)
 const SEALED_ACTS = 1;            // in acts 1..N the outlanes are sealed: balls can only drain down the center
 const CHAOS_FROM_ACT = 3;         // from this act on, every battle gets a random curse
 // Focus (slow-mo to pick items). Per act: [time speed while focused, real seconds it lasts]. Cooldown between uses.
@@ -28,7 +29,7 @@ const RELICS = {
   // --- Kickback build ---
   spare_spring: { name: 'Spare Spring', icon: '🌀', rarity: 'common', tag: 'Kickback', desc: '+1 kickback charge every ball.', onGain: s => { s.kickCharges++; } },
   steel_toe: { name: 'Steel-Toe Boot', icon: '🥾', rarity: 'common', tag: 'Kickback', desc: 'Kickbacks score 4× and fire harder.', onTableStart: g => { g.kickPower *= 1.15; }, scoreMult: (g, k) => k === 'kickback' ? 4 : 1 },
-  twin_springs: { name: 'Twin Springs', icon: '♊', rarity: 'uncommon', tag: 'Kickback', desc: 'Your right outlane gets a kickback too.', onTableStart: g => { g.kickR.enabled = true; } },
+  twin_springs: { name: 'Twin Springs', icon: '♊', rarity: 'uncommon', tag: 'Kickback', desc: 'Your right outlane gets a kickback too. Where the outlanes are sealed, the spring guards the center drain instead.', onTableStart: g => { if (g.sealed) g.kickC.enabled = true; else g.kickR.enabled = true; } },
   recoil_coil: { name: 'Recoil Coil', icon: '🔩', rarity: 'uncommon', tag: 'Kickback', desc: 'Every 12 bumper hits recharges 1 kickback.', onHit: (g, k) => { if (k === 'bumper' && g.count('recoil') % g.req(12) === 0) g.addKick(1, 'RECOIL'); } },
   odometer: { name: 'Odometer', icon: '🧮', rarity: 'uncommon', tag: 'Kickback', desc: 'Each kickback fired: +0.5 Mult this table.', onKickback: g => g.addMult(0.5) },
   thunder_boot: { name: 'Thunder Boot', icon: '⚡', rarity: 'rare', tag: 'Kickback', desc: 'Kickbacks Supercharge the ball: ×3 points for 4s.', onKickback: (g, b) => { b.charged = 4; }, scoreMult: (g, k, b) => b && b.charged > 0 ? 3 : 1 },
@@ -158,7 +159,7 @@ const UPGRADES = [
 // Zones (themes) — each act region has hazards & enemies
 const ZONES = {
   arcade: { name: 'Greenwood Glade', color: '#4cf', accent: '#f4c', bg: ['#140a2a', '#05030d'], enemy: { name: 'Goblin', icon: '👺', kind: 'goblin' }, hazard: null, desc: 'Quiet woods. Classic tables, no hazards.' },
-  swamp: { name: 'Murk Swamp', color: '#7d5', accent: '#cb4', bg: ['#0f2016', '#030804'], enemy: { name: 'Bog Toad', icon: '🐸', kind: 'toad' }, hazard: 'mud', desc: 'Mud patches drag the ball to a crawl.' },
+  swamp: { name: 'Murk Swamp', color: '#7d5', accent: '#cb4', bg: ['#0f2016', '#030804'], enemy: { name: 'Bog Toad', icon: '🐸', kind: 'toad' }, hazard: 'mud', desc: 'Mud patches coat the ball and slow it down. Five flipper hits knock the mud off.' },
   lava: { name: 'Magma Forge', color: '#f73', accent: '#fd3', bg: ['#2a0a05', '#0a0201'], enemy: { name: 'Fire Imp', icon: '👹', kind: 'imp' }, hazard: 'lava', desc: 'Lava vents erupt and fling the ball around.' },
   desert: { name: 'Sunscorch Dunes', color: '#ec7', accent: '#f83', bg: ['#2a1d0a', '#0a0702'], enemy: { name: 'Sand Scorpion', icon: '🦂', kind: 'scorpion' }, hazard: 'sand', desc: 'Sand traps bog the ball down. Scorpions shoot fast.' },
   court: { name: 'Neon Court', color: '#fa3', accent: '#3af', bg: ['#1f1206', '#070402'], enemy: { name: 'Troll Guard', icon: '🧌', kind: 'troll' }, hazard: 'wind', desc: 'Sink the hoop for 3-pointers. Crosswinds blow.' },

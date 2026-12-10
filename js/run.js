@@ -76,7 +76,7 @@ function enchantScreen(id, done) {
   el.querySelectorAll('.card[data-s]').forEach(c => c.onclick = () => { RUN.paddles[c.dataset.s] = id; save(); done(); });
 }
 // Feedback goes to GitHub issues on the public play repo (tester needs a GitHub account).
-const GAME_VERSION = 'v0.24';
+const GAME_VERSION = 'v0.25';
 function feedbackUrl() {
   const r = typeof RUN !== 'undefined' && RUN ? RUN : null;
   const ctx = r ? `Hero: ${CHARACTERS[r.char] ? CHARACTERS[r.char].name : r.char} · Act ${r.act} · HP ${r.hp}/${r.maxHp} · ${r.stats.balls} balls` : 'Title screen';
@@ -189,7 +189,12 @@ function titleScreen() {
     Enemies run onto the table, wind up, and fire at your pilot capsule — smash them with the ball. Drains hurt too.
     Win tables for gold, upgrades, potions and relics that stack into builds: kickbacks, multipliers, extra balls, last-ball martyr, elemental.</details>`, 'title');
   el.querySelector('#new').onclick = charScreen; el.querySelector('#achbtn').onclick = achScreen;
-  if (saved) el.querySelector('#cont').onclick = () => { RUN = saved; mapScreen(); };
+  if (saved) el.querySelector('#cont').onclick = () => {
+    RUN = saved;
+    // A battle left partway through restarts from its intro, with the pre-battle HP/balls that were saved on entering it.
+    if (RUN.inBattle) return tableIntro(RUN.map[RUN.row][RUN.col], RUN.row);
+    mapScreen();
+  };
 }
 function charScreen() {
   const el = screen(`<h2>Choose your hero</h2><div class="cards">${Object.entries(CHARACTERS).map(([id, c]) => `<div class="card" data-id="${id}" style="border-color:${c.color}"><div class="icon">${c.icon}</div><b data-tip="${esc(LORE.chars[id])}">${c.name}</b><p class="small">${kw(c.desc)}</p><div class="kit">
@@ -237,8 +242,11 @@ function mapScreen() {
   const cur = el.querySelector('.node.reach') || el.querySelector('.node.cur'); if (cur) cur.scrollIntoView({ block: 'center' });
 }
 function enterNode(r, i) {
-  RUN.row = r; RUN.col = i; const n = RUN.map[r][i]; n.done = true; save();
-  if (n.type === 'table' || n.type === 'elite' || n.type === 'boss') return tableIntro(n, r);
+  RUN.row = r; RUN.col = i; const n = RUN.map[r][i]; n.done = true;
+  const battle = n.type === 'table' || n.type === 'elite' || n.type === 'boss';
+  if (battle) RUN.inBattle = true;
+  save();
+  if (battle) return tableIntro(n, r);
   if (n.type === 'shop') return shopScreen(n);
   if (n.type === 'event') return eventScreen();
   if (n.type === 'rest') return restScreen();
@@ -279,6 +287,7 @@ function tableIntro(n, r) {
     n.chapters = genChapters(n);
     if (RUN.act >= CHAOS_FROM_ACT && n.type !== 'boss') { const extra = rnd(ELITE_MODS.filter(m => !(n.mods || []).includes(m))); n.mods = (n.mods || []).concat(extra); }
     n.side = genSideQuest(n);
+    save(); // keep the same quest if this battle is restarted
   }
   const z = ZONES[n.zone], foe = n.type === 'boss' ? n.bossName : (n.type === 'elite' ? 'Champion ' : '') + z.enemy.name;
   const line = lore(n.type === 'boss' ? LORE.boss : n.type === 'elite' ? LORE.elite : LORE.encounter, n);
@@ -314,6 +323,7 @@ function tableDone(n, info) {
     relics: n.type === 'boss' ? [randomRelicId(['boss']), randomRelicId(['rare']), randomRelicId(['rare', 'uncommon'])].filter((v, i, a) => v && a.indexOf(v) === i) : n.type === 'elite' ? [randomRelicId(['common', 'uncommon', 'rare'])].filter(Boolean) : [] };
   if (n.type === 'elite' || n.type === 'boss') rewards.enchant = rnd(Object.keys(ENCHANTS));
   achBattle(n, info);
+  delete RUN.inBattle; save();
   rewardScreen(n, info, gold, rewards);
 }
 function rewardScreen(n, info, gold, rw) {
