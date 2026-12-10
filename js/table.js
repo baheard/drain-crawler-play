@@ -179,6 +179,53 @@ function crystalSeg(ctx, s, fl) {
   ctx.fillStyle = fl ? '#fff' : '#b46cff'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
   ctx.fillStyle = 'rgba(255,255,255,0.55)'; ctx.fillRect(-L + 4, -4, L * 2 - 8, 3); ctx.restore();
 }
+// Per-land slingshots/seals: vines (forest), rope (desert), glowing chain (lava).
+function railSeg(ctx, s, zone, fl, seal) {
+  if (zone !== 'desert' && zone !== 'lava') return vineSeg(ctx, s, seal ? 6 : 7, seal ? '#5fc94a' : fl ? '#eaffb0' : '#4cbf3a');
+  const L = Math.hypot(s.bx - s.ax, s.by - s.ay), ang = Math.atan2(s.by - s.ay, s.bx - s.ax);
+  ctx.save(); ctx.translate(s.ax, s.ay); ctx.rotate(ang); ctx.lineCap = 'round';
+  if (zone === 'desert') { // twisted rope with knotted ends
+    ctx.strokeStyle = INK; ctx.lineWidth = 10; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(L, 0); ctx.stroke();
+    ctx.strokeStyle = fl ? '#fff3c0' : '#d9a45a'; ctx.lineWidth = 6.5; ctx.stroke();
+    ctx.strokeStyle = 'rgba(110,60,20,0.8)'; ctx.lineWidth = 1.6;
+    for (let x = 3; x < L - 2; x += 5) { ctx.beginPath(); ctx.moveTo(x, -3); ctx.lineTo(x + 3, 3); ctx.stroke(); }
+    for (const x of [0, L]) { ctx.fillStyle = '#b8783a'; ctx.beginPath(); ctx.arc(x, 0, 5.5, 0, 7); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke(); }
+  } else { // iron chain, hot when struck
+    ctx.strokeStyle = 'rgba(255,90,20,0.35)'; ctx.lineWidth = 12; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(L, 0); ctx.stroke();
+    for (let x = 0, i = 0; x < L; x += 9, i++) { ctx.beginPath(); if (i % 2) ctx.ellipse(x + 4.5, 0, 6, 2.2, 0, 0, 7); else ctx.ellipse(x + 4.5, 0, 6, 4.2, 0, 0, 7);
+      ctx.lineWidth = 4.5; ctx.strokeStyle = INK; ctx.stroke(); ctx.lineWidth = 2.5; ctx.strokeStyle = fl ? '#ffe08a' : i % 3 ? '#6a6070' : '#ff8a3a'; ctx.stroke(); }
+  }
+  ctx.restore();
+}
+function drawCactusBumper(ctx, x, y, r, fl) {
+  ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(x + 3, y + 6, r, r * 0.85, 0, 0, 7); ctx.fill();
+  // top-down barrel cactus: ribbed green dome
+  const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, 1, x, y, r); g.addColorStop(0, fl ? '#fff' : '#9ae07a'); g.addColorStop(0.6, fl ? '#d8ff9a' : '#4fa83a'); g.addColorStop(1, fl ? '#7ac85a' : '#2a6a22');
+  ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fillStyle = g; ctx.fill(); ctx.lineWidth = 3.5; ctx.strokeStyle = INK; ctx.stroke();
+  ctx.strokeStyle = 'rgba(20,60,15,0.8)'; ctx.lineWidth = 1.8;
+  for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * r * 0.22, y + Math.sin(a) * r * 0.22); ctx.quadraticCurveTo(x + Math.cos(a + 0.18) * r * 0.65, y + Math.sin(a + 0.18) * r * 0.65, x + Math.cos(a) * r * 0.95, y + Math.sin(a) * r * 0.95); ctx.stroke(); }
+  // spines on the rim
+  ctx.strokeStyle = '#fff3c8'; ctx.lineWidth = 1.2;
+  for (let i = 0; i < 20; i++) { const a = i / 20 * Math.PI * 2 + 0.15; ctx.beginPath(); ctx.moveTo(x + Math.cos(a) * r * 0.85, y + Math.sin(a) * r * 0.85); ctx.lineTo(x + Math.cos(a) * (r + 4), y + Math.sin(a) * (r + 4)); ctx.stroke(); }
+  // flower on top
+  for (let k = 0; k < 5; k++) { const a = k * 1.256; ctx.fillStyle = fl ? '#fff' : '#ff6fb8'; ctx.beginPath(); ctx.ellipse(x + Math.cos(a) * r * 0.2, y + Math.sin(a) * r * 0.2, r * 0.17, r * 0.1, a, 0, 7); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.stroke(); }
+  ctx.fillStyle = '#ffd84a'; ctx.beginPath(); ctx.arc(x, y, r * 0.11, 0, 7); ctx.fill(); ctx.stroke();
+}
+function drawMagmaBumper(ctx, x, y, r, fl, t) {
+  const glow = 0.5 + 0.5 * Math.sin(t * 3 + x * 0.1);
+  const gg = ctx.createRadialGradient(x, y, r * 0.6, x, y, r * 1.6); gg.addColorStop(0, `rgba(255,120,20,${fl ? 0.85 : 0.5 + 0.2 * glow})`); gg.addColorStop(1, 'rgba(255,60,0,0)'); ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(x, y, r * 1.6, 0, 7); ctx.fill();
+  // lumpy dark boulder
+  ctx.beginPath(); for (let i = 0; i <= 12; i++) { const a = i / 12 * Math.PI * 2, k = 0.9 + 0.1 * Math.sin(i * 2.7 + x); ctx.lineTo(x + Math.cos(a) * r * k, y + Math.sin(a) * r * k); } ctx.closePath();
+  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, 1, x, y, r); g.addColorStop(0, fl ? '#ffe9a0' : '#a07868'); g.addColorStop(0.6, fl ? '#ffb050' : '#5a3a34'); g.addColorStop(1, fl ? '#ff7a2a' : '#3a2220');
+  ctx.fillStyle = g; ctx.fill(); ctx.lineWidth = 6; ctx.strokeStyle = '#ff8a2a'; ctx.stroke(); ctx.lineWidth = 3; ctx.strokeStyle = INK; ctx.stroke();
+  // glowing cracks from a molten core
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  for (let i = 0; i < 5; i++) { const a = i * 1.3 + x * 0.05; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(a) * r * 0.45, y + Math.sin(a) * r * 0.45 + 2); ctx.lineTo(x + Math.cos(a + 0.3) * r * 0.82, y + Math.sin(a + 0.3) * r * 0.82);
+    ctx.strokeStyle = '#ff7a1a'; ctx.lineWidth = 3.2; ctx.stroke(); ctx.strokeStyle = '#ffe07a'; ctx.lineWidth = 1.2; ctx.stroke(); }
+  ctx.fillStyle = fl ? '#fff' : '#ffd25a'; ctx.beginPath(); ctx.arc(x, y, r * (0.2 + 0.05 * glow), 0, 7); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
+  ctx.fillStyle = 'rgba(255,220,200,0.3)'; ctx.beginPath(); ctx.ellipse(x - r * 0.4, y - r * 0.5, r * 0.22, r * 0.1, -0.6, 0, 7); ctx.fill();
+}
+
 function drawMushroom(ctx, x, y, r, fl) {
   ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.beginPath(); ctx.ellipse(x + 3, y + 6, r, r * 0.85, 0, 0, 7); ctx.fill();
   const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.4, 1, x, y, r);
@@ -256,9 +303,9 @@ function paintVolcanoFloor(c, R) {
   c.lineJoin = 'round';
   for (let y = 0; y < pts.length - 1; y++) for (let x = 0; x < pts[0].length - 1; x++) { const q = slab(y, x);
     c.beginPath(); q.forEach(([px, py], i) => i ? c.lineTo(px, py) : c.moveTo(px, py)); c.closePath();
-    c.strokeStyle = 'rgba(255,90,20,0.35)'; c.lineWidth = 9; c.stroke(); c.strokeStyle = '#ff7a1a'; c.lineWidth = 3.5; c.stroke(); c.strokeStyle = '#ffd25a'; c.lineWidth = 1.2; c.stroke(); }
+    c.strokeStyle = 'rgba(255,80,20,0.14)'; c.lineWidth = 6; c.stroke(); c.strokeStyle = 'rgba(190,60,20,0.75)'; c.lineWidth = 2.4; c.stroke(); c.strokeStyle = 'rgba(255,180,90,0.35)'; c.lineWidth = 0.8; c.stroke(); }
   for (let y = 0; y < pts.length - 1; y++) for (let x = 0; x < pts[0].length - 1; x++) { const q = slab(y, x), cx = q.reduce((a, p) => a + p[0], 0) / 4, cy = q.reduce((a, p) => a + p[1], 0) / 4;
-    c.save(); c.translate(cx, cy); c.scale(0.86, 0.86); c.translate(-cx, -cy);
+    c.save(); c.translate(cx, cy); c.scale(0.92, 0.92); c.translate(-cx, -cy);
     c.beginPath(); q.forEach(([px, py], i) => i ? c.lineTo(px, py) : c.moveTo(px, py)); c.closePath();
     const sg = c.createLinearGradient(cx - 20, cy - 20, cx + 20, cy + 20); const l = 38 + R() * 18; sg.addColorStop(0, `rgb(${l + 22},${l},${l - 4})`); sg.addColorStop(1, `rgb(${l - 10},${l - 22},${l - 24})`);
     c.fillStyle = sg; c.fill(); c.strokeStyle = INK; c.lineWidth = 2; c.stroke();
@@ -1063,9 +1110,10 @@ class PinTable {
     };
     ctx.lineCap = 'round';
     for (const s of this.walls) if (s.kind === 'gate' || s.kind === 'backboard') logSeg(ctx, s, 9);
-    for (const s of this.walls) if (s.kind === 'seal') vineSeg(ctx, s, 6, '#5fc94a');
+    const zk = this.node.zone;
+    for (const s of this.walls) if (s.kind === 'seal') railSeg(ctx, s, zk, false, true);
     for (const s of this.walls) {
-      if (s.kind === 'sling') vineSeg(ctx, s, 7, s.flash > 0 ? '#eaffb0' : '#4cbf3a');
+      if (s.kind === 'sling') railSeg(ctx, s, zk, s.flash > 0, false);
       else if (s.kind === 'drop') { if (s.alive) { plankSeg(ctx, s); } else { ctx.strokeStyle = 'rgba(60,35,15,0.5)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(s.ax, s.ay); ctx.lineTo(s.bx, s.by); ctx.stroke(); } }
       else if (s.kind === 'standup') crystalSeg(ctx, s, s.flash > 0);
     }
@@ -1076,7 +1124,7 @@ class PinTable {
       ctx.fillStyle = l.lit ? '#eafff6' : 'rgba(255,255,255,0.2)'; ctx.beginPath(); ctx.moveTo(l.x, l.y - 7); ctx.lineTo(l.x + 3, l.y - 1); ctx.lineTo(l.x, l.y); ctx.lineTo(l.x - 3, l.y - 1); ctx.fill(); }
     for (const c of this.circles) {
       if (c.kind === 'bumper') {
-        drawMushroom(ctx, c.x, c.y, c.r * (c.flash > 0 ? 1.1 : 1), c.flash > 0);
+        { const rr = c.r * (c.flash > 0 ? 1.1 : 1), fl = c.flash > 0; if (zk === 'desert') drawCactusBumper(ctx, c.x, c.y, rr, fl); else if (zk === 'lava') drawMagmaBumper(ctx, c.x, c.y, rr, fl, this.time); else drawMushroom(ctx, c.x, c.y, rr, fl); }
       } else { ctx.beginPath(); ctx.arc(c.x, c.y, c.r + 1, 0, 7); ctx.fillStyle = c.kind === 'rim' ? '#f80' : '#9a9488'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke(); }
     }
     if (this.hoop) {
