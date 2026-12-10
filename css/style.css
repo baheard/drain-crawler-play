@@ -245,9 +245,8 @@ kbd { display: inline-block; font-family: var(--body); font-weight: 700; font-si
 .card .kit .k { display: inline; float: right; font-size: 9px; letter-spacing: 1px; text-transform: uppercase; opacity: .5; margin-top: 2px; }
 .card:has(.kit) { width: 210px; }
 
-/* tilt the playfield back like a real cabinet */
-.cvwrap { perspective: 1100px; perspective-origin: 50% 0%; }
-.cvwrap canvas { transform: rotateX(24deg); transform-origin: 50% 100%; }
+/* the cabinet lean is drawn by the game itself (PinTable.composeTilt), which also draws its own wooden rim */
+.cvwrap canvas.tilt3d { border: 0; border-radius: 0; box-shadow: none; }
 
 /* slim pause tray: docked at the bottom, table stays visible */
 .pausemenu { align-items: flex-end; background: none; pointer-events: none; padding: 8px; }

@@ -147,24 +147,58 @@ function drawBog(ctx, h, kind, t, slick) {
       else { ctx.strokeStyle = 'rgba(200,150,80,0.8)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(bx, by, br * 1.4, 0, 7); ctx.stroke(); } } }
   ctx.restore();
 }
-// Mud coat on a ball (5 levels): 1 = two spots, 2 = four spots, 3 = spotted + thin coat, 4 = thick coat + one drip, 5 = fully caked with drips. Splotches roll with the ball (b.rot).
+// Mud coat on a ball, drawn on a 5-step look scale (MUD_LEVELS 3 maps to looks 2, 3, 5): 1-2 = clumps, 3 = thin goop, 4 = thick goop + drips, 5 = fully caked. The goop has a wobbling
+// edge that jiggles more when the ball is fast or just got hit, a wet shine, drips that stretch out behind a moving ball (and hang
+// when it's slow), and it spreads over the ball with an elastic wobble when it's applied. Clumps roll with the ball (b.rot).
 const MUD_SPOTS = [[0.45, 0.2, 0.42], [-0.5, -0.1, 0.38], [0.05, 0.6, 0.36], [-0.2, -0.55, 0.34], [0.6, -0.45, 0.3], [-0.6, 0.5, 0.32]];
+const easeBack = x => 1 + 2.7 * Math.pow(x - 1, 3) + 1.7 * Math.pow(x - 1, 2); // overshoots a little, then settles
+function mudBlob(ctx, R, t, seed, wob) {
+  ctx.beginPath();
+  for (let i = 0; i <= 28; i++) { const a = i / 28 * 6.2832, r = R * (1 + wob * (0.6 * Math.sin(5 * a + t * 6 + seed) + 0.4 * Math.sin(3 * a - t * 4 + seed * 1.7))), X = Math.cos(a) * r, Y = Math.sin(a) * r; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); }
+  ctx.closePath();
+}
 function drawMud(ctx, b, t) {
-  const lvl = b.mud, pop = b.mudPop > 0 ? b.mudPop / 0.35 : 0, R = BR * (1 + 0.35 * pop);
+  const lvl = Math.min(5, Math.round((b.mud || 0) * 5 / MUD_LEVELS)), frac = lvl / 5, g = b.mudPop > 0 ? Math.max(0.15, easeBack(Math.min(1, 1 - b.mudPop / 0.35))) : 1; // never 0: canvas throws on negative radii
+  const sp = Math.hypot(b.vx || 0, b.vy || 0), dir = Math.atan2(b.vy || 0, b.vx || 0), seed = (b.mudSeed = b.mudSeed || Math.random() * 100);
+  const jig = 0.03 + Math.min(0.06, sp / 25000) + (b.mudHit > 0 ? 0.1 * b.mudHit / 0.25 : 0), R = (BR + frac * 1.6) * g;
   ctx.save(); ctx.translate(b.x, b.y);
-  const coat = [0, 0, 0, 0.35, 0.6, 0.88][Math.min(5, lvl)], grow = [1, 1, 1, 1, 1.15, 1.3][Math.min(5, lvl)], drips = [0, 0, 0, 0, 1, 3][Math.min(5, lvl)];
-  if (coat) { ctx.fillStyle = `rgba(92,62,26,${coat})`; ctx.beginPath(); ctx.arc(0, 0, R, 0, 7); ctx.fill(); }
-  ctx.save(); ctx.beginPath(); ctx.arc(0, 0, R, 0, 7); ctx.clip(); ctx.rotate(b.rot || 0);
-  const n = Math.min(6, lvl * 2); // 0 while only the "clean" flash is showing
-  for (let i = 0; i < n; i++) { const [sx, sy, sr] = MUD_SPOTS[i]; ctx.fillStyle = i % 2 ? '#5b3b17' : '#7a5326'; ctx.beginPath(); ctx.arc(sx * R, sy * R, sr * R * grow, 0, 7); ctx.fill(); }
-  ctx.restore();
-  for (let i = 0; i < drips; i++) { // drips hanging off the bottom
-    const dx = (drips === 1 ? 0 : (i - 1)) * R * 0.55, len = 3 + 2.5 * (0.5 + 0.5 * Math.sin(t * 5 + i * 2.1));
-    ctx.fillStyle = '#5b3b17'; ctx.beginPath(); ctx.ellipse(dx, R * 0.85 + len * 0.5, 2.2, len * 0.6 + 1, 0, 0, 7); ctx.fill();
+  if (lvl > 0) {
+    const drips = [0, 0, 0, 1, 2, 3][lvl];
+    if (drips) { // stretch out behind a moving ball; hang and wobble when it's slow
+      const moving = sp > 160; ctx.save(); ctx.rotate((moving ? dir + Math.PI : Math.PI / 2) - Math.PI / 2); ctx.fillStyle = '#4e3213'; ctx.strokeStyle = INK; ctx.lineWidth = 1.2;
+      for (let i = 0; i < drips; i++) {
+        const off = (i - (drips - 1) / 2) * BR * 0.5, w = 2.4 - Math.abs(off) * 0.08, len = ((moving ? Math.min(14, sp * 0.008) : 3) * (0.6 + 0.4 * frac) + 2.5 * (0.5 + 0.5 * Math.sin(t * 5 + i * 2.1 + seed))) * g;
+        ctx.beginPath(); ctx.moveTo(off - w, BR * 0.7); ctx.quadraticCurveTo(off - w * 0.6, BR + len * 0.6, off, BR + len + w); ctx.quadraticCurveTo(off + w * 0.6, BR + len * 0.6, off + w, BR * 0.7); ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    const coat = [0, 0, 0, 0.5, 0.75, 0.95][lvl];
+    if (coat) { ctx.globalAlpha = coat; ctx.fillStyle = '#5c3e1a'; mudBlob(ctx, R, t, seed, jig * frac); ctx.fill(); ctx.globalAlpha = 1; }
+    ctx.save(); mudBlob(ctx, Math.max(BR, R) + 0.5, t, seed, jig * frac); ctx.clip(); ctx.rotate(b.rot || 0);
+    for (let i = 0; i < Math.min(6, lvl * 2); i++) { // clumps, each with a lighter crust
+      const [sx, sy, sr] = MUD_SPOTS[i], r = Math.max(0.5, sr * BR * (0.9 + 0.35 * frac) * g);
+      ctx.fillStyle = i % 2 ? '#4e3213' : '#7a5326'; ctx.beginPath(); ctx.ellipse(sx * BR, sy * BR, r, r * 0.8, i, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(160,115,60,0.5)'; ctx.beginPath(); ctx.arc(sx * BR - r * 0.3, sy * BR - r * 0.3, r * 0.35, 0, 7); ctx.fill();
+    }
+    ctx.restore();
+    ctx.lineWidth = 2; ctx.strokeStyle = INK; if (coat) mudBlob(ctx, R, t, seed, jig * frac); else { ctx.beginPath(); ctx.arc(0, 0, BR, 0, 7); } ctx.stroke();
+    ctx.strokeStyle = `rgba(255,240,210,${0.25 + 0.35 * frac})`; ctx.lineWidth = 1.6; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(-1, -1, BR * 0.62, 3.6, 4.5); ctx.stroke(); // wet shine
   }
-  ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.beginPath(); ctx.arc(0, 0, R, 0, 7); ctx.stroke();
-  if (b.mudHit > 0) { ctx.globalAlpha = b.mudHit / 0.25; ctx.strokeStyle = b.mud ? '#e8c590' : '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, R + 4 + (1 - b.mudHit / 0.25) * 10, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; }
+  if (b.mudHit > 0) { ctx.globalAlpha = b.mudHit / 0.25; ctx.strokeStyle = b.mud ? '#e8c590' : '#fff'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, 0, BR + 4 + (1 - b.mudHit / 0.25) * 10, 0, 7); ctx.stroke(); ctx.globalAlpha = 1; }
   ctx.restore();
+}
+// a mud splat left on the table where a flying bit landed; fades out
+function drawMudSplat(ctx, s) {
+  ctx.globalAlpha = Math.min(1, s.life / 0.8) * 0.85; ctx.fillStyle = '#4e3213'; ctx.beginPath();
+  for (let i = 0; i <= 12; i++) { const a = i / 12 * 6.2832, r = s.r * (0.75 + 0.35 * Math.sin(a * 3 + s.seed) * Math.cos(a * 2 + s.seed * 2)), X = s.x + Math.cos(a) * r, Y = s.y + Math.sin(a) * r * 0.85; i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); }
+  ctx.closePath(); ctx.fill(); ctx.fillStyle = '#7a5326'; ctx.beginPath(); ctx.arc(s.x - s.r * 0.2, s.y - s.r * 0.2, s.r * 0.35, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+}
+// a bit of mud in the air: drawn p.z above its spot (its shadow is drawn on the floor); chunks tumble, droplets stretch with speed
+function drawMudBit(ctx, p) {
+  ctx.save(); ctx.translate(p.x, p.y - p.z); ctx.rotate(p.spin); ctx.fillStyle = p.col || (p.dark ? '#4e3213' : '#7a5326'); ctx.strokeStyle = INK; ctx.lineWidth = p.chunk ? 1.5 : 1; ctx.beginPath();
+  if (p.chunk) { const k = p.s; ctx.moveTo(-k, 0); ctx.quadraticCurveTo(-k * 0.6, -k * 1.1, k * 0.4, -k * 0.8); ctx.quadraticCurveTo(k * 1.2, -k * 0.1, k * 0.6, k * 0.6); ctx.quadraticCurveTo(-k * 0.2, k * 0.9, -k, 0); }
+  else ctx.ellipse(0, 0, p.s, p.s * (1 - Math.min(0.45, Math.abs(p.vz) / 1200)), 0, 0, 7);
+  ctx.fill(); ctx.stroke(); ctx.restore();
 }
 function drawMudCoat(ctx, b) { // older one-step coat, kept for reference; balls use drawMud
   const a = Math.min(1, b.mud); ctx.save(); ctx.beginPath(); ctx.arc(b.x, b.y, BR, 0, 7); ctx.clip();
@@ -555,6 +589,12 @@ function segClosest(px, py, ax, ay, bx, by) {
 }
 function fmt(n) { n = Math.round(n); return n >= 1e7 ? (n / 1e6).toFixed(1) + 'M' : n.toLocaleString(); }
 
+// Tilted cabinet view (desktop): the floor is drawn flat, then warped row by row so it leans back; monsters, the ball and
+// pop-up text are drawn upright on top at their projected spots, so they stand up and stay crisp instead of lying flat.
+const TILT = { a: 24 * Math.PI / 180, f: 1.33 * TH, top: 46 }; // lean angle, viewer distance, room above the far edge for standing monsters
+const TILT_ON = false; // user, 2026-12-10: the 2D game stays a plain overhead view; the leaning look belongs to the pixel (isometric) art. Code kept for reference.
+const TILT_OFF_MQ = '(max-width: 760px), (orientation: portrait)'; // phone layout keeps the flat table
+
 class Ball {
   constructor(x, y) { this.x = x; this.y = y; this.vx = 0; this.vy = 0; this.charged = 0; this.captured = 0; this.frozen = 0; this.still = 0; this.auto = -1; }
   inLane() { return this.x > 425; }
@@ -580,7 +620,7 @@ class PinTable {
     this.ballSaveTime = this.s.noSave ? 0 : this.s.ballSave; this.saveUntil = 0; this.saveArmed = false;
     this.magnet = false; this.siren = false; this.flipLen = 62; this.ptype = (this.run.paddleType) || null;
     if (this.ptype === 'long') { this.flipLen = 74; this.flipPower *= 0.85; } else if (this.ptype === 'gilded') this.flipLen = 55; this.hazardScale = 1; this.slickMud = false;
-    this.enemies = []; this.mudFx = []; this.dmgFloats = []; this.blood = []; this.splats = []; this.slowHeavy = false; this.dmgMult = 1; this.shots = []; this.enemyRate = 1; this.enemyHp = 1; this.enemyT = 4 + 4 * Math.max(0, 1 - (node.floor || 0) / 12); this.enemyKills = 0;
+    this.enemies = []; this.bumpSparks = []; this.bumpRings = []; this.mudFx = []; this.mudAir = []; this.mudSplats = []; this.mudRings = []; this.dmgFloats = []; this.blood = []; this.splats = []; this.slowHeavy = false; this.dmgMult = 1; this.shots = []; this.enemyRate = 1; this.enemyHp = 1; this.enemyT = 4 + 4 * Math.max(0, 1 - (node.floor || 0) / 12); this.enemyKills = 0;
     this.reflect = false; this.dmgTaken = 1; this.drainHeals = 0; this.enemyDmg = 3 + (node.floor || 0) * 0.7;
     this.elem = { chain: 0, burn: false, poison: false, frost: false };
     this.abilityCd = 0; this.wind = 0;
@@ -606,19 +646,38 @@ class PinTable {
   isLast() { return this.reserve <= 0 && this.balls.length === 1; }
   multTotal() { const m = this.s.mult + this.tableMult; if (!(this.peakMult >= m)) this.peakMult = m; if (!(this.peakBalls >= this.balls.length)) this.peakBalls = this.balls.length; return m; }
   addMult(x, label) { this.tableMult += x; this.float('+' + x + ' MULT' + (label ? ' ' + label : ''), 222, 520, '#f4c'); }
-  mudBurst(x, y, n, speed, col) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = speed * (0.4 + Math.random() * 0.8); this.mudFx.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - speed * 0.3, life: 0.5 + Math.random() * 0.35, s: 2 + Math.random() * 2.5, col }); } if (this.mudFx.length > 200) this.mudFx.splice(0, this.mudFx.length - 200); }
-  muddy(b) { // a clean ball gets fully caked; a muddy one picks up one more layer
+  // mud bits fly in a real arc (z = height above the table) and leave a splat where they land
+  mudSpray(x, y, n, o = {}) {
+    for (let i = 0; i < n; i++) {
+      const a = o.dir !== undefined ? o.dir + (Math.random() - 0.5) * (o.spread || 1.2) : Math.random() * 6.283, v = (o.speed || 160) * (0.4 + Math.random() * 0.8);
+      this.mudAir.push({ x, y, z: 4, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: (o.up || 260) * (0.6 + Math.random() * 0.7), s: (o.size || 2.2) * (0.7 + Math.random() * 0.6), chunk: !!o.chunk, spin: Math.random() * 6, vs: (Math.random() - 0.5) * 18, col: o.col, dark: Math.random() < 0.5, splat: o.splat !== false });
+    }
+    if (this.mudAir.length > 160) this.mudAir.splice(0, this.mudAir.length - 160);
+  }
+  // bumper hit flair: the cap bounces (squash and wobble), a starburst pops where the ball struck, sparks spray out of that side,
+  // and a ring of light rolls out across the table. Harder hits throw more and faster sparks.
+  bumperFx(c, nx, ny, sp) {
+    c.pop = 0.4; c.hx = nx; c.hy = ny; c.star = 0.14;
+    const px = c.x + nx * c.r, py = c.y + ny * c.r, base = Math.atan2(ny, nx), n = 7 + Math.min(8, Math.floor(sp / 150)), cols = ['#fff', '#fff3a0', this.Z.accent || '#fd3', this.Z.color || '#fa3'];
+    for (let i = 0; i < n; i++) { const a = base + (Math.random() - 0.5) * 2.4, v = (180 + Math.random() * 320) * (0.7 + Math.min(0.8, sp / 1400)), life = 0.25 + Math.random() * 0.3;
+      this.bumpSparks.push({ x: px, y: py, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life, max: life, col: cols[i % cols.length], w: 1.5 + Math.random() * 1.5 }); }
+    if (this.bumpSparks.length > 220) this.bumpSparks.splice(0, this.bumpSparks.length - 220);
+    this.bumpRings.push({ x: c.x, y: c.y, r: c.r, life: 0.32, col: this.Z.accent || '#fd3' }); if (this.bumpRings.length > 12) this.bumpRings.shift();
+  }
+  muddy(b) { // every pass through a patch cakes the ball back to full, however clean it had got
     const was = b.mud || 0; if (was >= MUD_LEVELS) return;
-    b.mud = was ? was + 1 : MUD_LEVELS; b.mudPop = 0.35;
-    this.mudBurst(b.x, b.y, was ? 8 : 16, 260);
+    b.mud = MUD_LEVELS; b.mudPop = 0.35;
+    this.mudSpray(b.x, b.y, was ? 6 : 14, { speed: 120, up: 300, size: 2.4 }); // goop thrown up out of the bog
+    this.mudRings.push({ x: b.x, y: b.y, life: 0.5 }); // ripple across the bog
     this.float(was ? 'RE-MUDDED' : 'MUDDY!', b.x, b.y - 22, '#c9a36a');
   }
-  unmud(b) { // only a swinging flipper hit calls this
+  unmud(b) { // only a swinging flipper hit calls this: the ball rockets off and the mud's own momentum tears a chunk loose behind it
     b.mud--; b.mudCd = 0.25; b.mudHit = 0.25;
-    const sp = Math.hypot(b.vx, b.vy) || 1;
-    for (let i = 0; i < 7; i++) { const v = 120 + Math.random() * 200; this.mudFx.push({ x: b.x, y: b.y, vx: -b.vx / sp * v + (Math.random() - 0.5) * 220, vy: -b.vy / sp * v + (Math.random() - 0.5) * 220, life: 0.6, s: 2.5 + Math.random() * 2 }); }
+    const back = Math.atan2(-b.vy, -b.vx);
+    this.mudSpray(b.x, b.y, 2, { dir: back, spread: 1.4, speed: 200, up: 220, size: 4.2, chunk: true });
+    this.mudSpray(b.x, b.y, 6, { dir: back, spread: 2, speed: 240, up: 260, size: 1.8 });
     if (b.mud > 0) this.float('MUD ' + b.mud + '/' + MUD_LEVELS, b.x, b.y - 22, '#c9a36a');
-    else { this.mudBurst(b.x, b.y, 10, 300, '#fff6c8'); this.float('CLEAN!', b.x, b.y - 22, '#fff'); }
+    else { this.mudSpray(b.x, b.y, 12, { speed: 200, up: 320, size: 2 }); this.mudSpray(b.x, b.y, 8, { speed: 150, up: 260, size: 1.6, col: '#fff6c8', splat: false }); this.float('CLEAN!', b.x, b.y - 22, '#fff'); }
   }
   addKick(n, label) { this.kickCharges += n; this.float('+' + n + ' KICK' + (label ? ' ' + label : ''), 222, 560, '#7f7'); }
   addGold(n) { if (this.buffs.appraise > 0) n *= 2; this.goldEarned += n; this.float('+' + n + 'g', 222, 600, '#fd3'); }
@@ -679,6 +738,46 @@ class PinTable {
     this.hazards = this.Z.hazard && this.Z.hazard !== 'wind' ? (L.hazards || []).map(([x, y, r]) => ({ x, y, r, phase: Math.random() * 6 })) : [];
     this.flippers = [{ px: 150, py: 712, side: 1, a: 0.52, prev: 0.52, pressed: false }, { px: 295, py: 712, side: -1, a: 0.52, prev: 0.52, pressed: false }];
     this.orbit = { x: 240, y: 34, cool: 0 };
+    // ramps: a raised track over the table. Enter the mouth moving up it; too slow and the ball rolls back out.
+    this.ramps = (L.ramps || []).map(rd => {
+      const pts = rd.path, cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+      const [x0, y0] = pts[0], [x1, y1] = pts[1], l = Math.hypot(x1 - x0, y1 - y0), dx = (x1 - x0) / l, dy = (y1 - y0) / l;
+      const rp = { pts, cum, len: cum[cum.length - 1], apexS: cum[rd.apex], dx, dy, flash: 0, cool: 0, up: rd.up || 1500, down: rd.down || 700,
+        h: rd.h || 38, element: rd.element || (this.node.zone === 'mountain' ? 'volt' : null) }; // mountain ramps run past storm rods: they charge the ball
+      // the mouth: two short guide rails either side of the entrance
+      for (const k of [-1, 1]) { const gx = x0 - dy * 20 * k, gy = y0 + dx * 20 * k; seg(gx - dx * 4, gy - dy * 4, gx + dx * 30, gy + dy * 30, { kind: 'rampRail', e: 0.4 }); }
+      return rp;
+    });
+  }
+  rampZ(rp, s) { // height above the floor: climbs to full height at the apex, then eases down toward the exit, which drops into the inlane
+    if (s <= 0) return 0; if (s <= rp.apexS) return rp.h * Math.sin(Math.PI / 2 * s / rp.apexS);
+    return rp.h * (1 - 0.7 * Math.min(1, (s - rp.apexS) / (rp.len - rp.apexS)));
+  }
+  rampPoint(rp, s) { // position and direction at distance s along a ramp
+    let i = 1; while (i < rp.cum.length - 1 && rp.cum[i] < s) i++;
+    const [ax, ay] = rp.pts[i - 1], [bx, by] = rp.pts[i], L = rp.cum[i] - rp.cum[i - 1] || 1, t = Math.max(0, Math.min(1, (s - rp.cum[i - 1]) / L));
+    return { x: ax + (bx - ax) * t, y: ay + (by - ay) * t, dx: (bx - ax) / L, dy: (by - ay) / L };
+  }
+  rideRamp(b, dt) {
+    const R = b.ramp, rp = R.rp;
+    if (R.s < rp.apexS) R.v -= rp.up * dt; // climbing slows it; past zero it rolls back down and out
+    else R.v = Math.min(1500, R.v + rp.down * dt);
+    R.s += R.v * dt;
+    if (R.s <= 0) { // fell back out of the mouth
+      const p = this.rampPoint(rp, 0), sp = Math.max(150, -R.v); b.ramp = null; b.z = 0;
+      b.x = p.x - p.dx * 4; b.y = p.y - p.dy * 4; b.vx = -p.dx * sp; b.vy = -p.dy * sp;
+      this.float('so close…', p.x, p.y + 20, 'rgba(255,255,255,0.6)'); return;
+    }
+    if (R.s >= rp.len) { // made it: drop off the end into the inlane
+      const p = this.rampPoint(rp, rp.len); b.ramp = null; b.z = 0; b.x = p.x; b.y = p.y; b.vx = p.dx * R.v * 0.6; b.vy = Math.max(200, p.dy * R.v * 0.6);
+      rp.flash = 0.8;
+      const combo = this.time - (this.lastRamp || -99) < 6 ? (this.rampCombo || 1) + 1 : 1; this.rampCombo = combo; this.lastRamp = this.time;
+      this.banner(combo > 1 ? 'RAMP COMBO ×' + combo : 'RAMP!');
+      this.hit('ramp', (this.s.ramp || 2500) * combo, p.x + 40, p.y - 20, b);
+      if (rp.element === 'volt') { b.volt = VOLT_HITS; b.voltPop = 0.5; this.float('⚡ CHARGED ×' + VOLT_HITS, p.x + 50, p.y + 10, '#8cf'); }
+      return;
+    }
+    const p = this.rampPoint(rp, R.s); b.x = p.x; b.y = p.y; b.vx = p.dx * R.v; b.vy = p.dy * R.v; b.z = this.rampZ(rp, R.s);
   }
 
   // ---------- ball lifecycle ----------
@@ -811,6 +910,12 @@ class PinTable {
       if (this.elem.burn) e.burn = 4.5;
       if (this.elem.poison) e.poison += 1;
       if (this.elem.frost) e.frozen = 4;
+      if (ball && ball.volt > 0) { // lightning coat: each monster hit arcs to the two nearest others, and uses up one charge
+        ball.volt--; ball.voltPop = 0.3;
+        const others = this.enemies.filter(o => o !== e && !o.dead).sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y)).slice(0, 2);
+        for (const o of others) { this.zaps.push({ x1: e.x, y1: e.y, x2: o.x, y2: o.y, life: 0.35 }); this.damageEnemy(o, 1, null, 'volt'); }
+        if (!ball.volt) this.float('charge spent', e.x, e.y - e.r - 24, 'rgba(140,200,255,0.7)');
+      }
       if (this.elem.chain > 0) {
         const others = this.enemies.filter(o => o !== e && !o.dead).sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y)).slice(0, this.elem.chain);
         for (const o of others) { this.zaps.push({ x1: e.x, y1: e.y, x2: o.x, y2: o.y, life: 0.3 }); this.damageEnemy(o, 1, null, 'chain'); }
@@ -896,12 +1001,16 @@ class PinTable {
     if (this.shake > 0) this.shake -= rdt; if (this.pilotHit > 0) this.pilotHit -= rdt;
     if (this.plunge.held) this.plunge.charge = Math.min(1, this.plunge.charge + rdt * 1.2);
     for (const s of this.walls) { if (s.flash > 0) s.flash -= dt; if (s.cool > 0) s.cool -= dt; }
-    for (const c of this.circles) { if (c.flash > 0) c.flash -= dt; if (c.cool > 0) c.cool -= dt; }
+    for (const c of this.circles) { if (c.flash > 0) c.flash -= dt; if (c.cool > 0) c.cool -= dt; if (c.pop > 0) c.pop -= dt; if (c.star > 0) c.star -= dt; }
+    for (const p of this.bumpSparks) { const d = Math.exp(-3.5 * dt); p.vx *= d; p.vy *= d; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; } this.bumpSparks = this.bumpSparks.filter(p => p.life > 0);
+    for (const r of this.bumpRings) r.life -= dt; this.bumpRings = this.bumpRings.filter(r => r.life > 0);
     for (const bk of this.banks) if (bk.reset > 0) { bk.reset -= dt; if (bk.reset <= 0) bk.targets.forEach(t => t.alive = true); }
     for (const l of this.lanes) if (l.cool > 0) l.cool -= dt;
     for (const sp of this.spinners) { sp.ang += sp.spin * dt * 20; sp.spin = Math.max(0, sp.spin - dt * 3); }
     for (const sa of this.saucers) if (sa.cool > 0) sa.cool -= dt;
     if (this.hoop) { this.hoop.flash -= dt; this.hoop.cool -= dt; }
+    for (const rp of this.ramps || []) if (rp.flash > 0) rp.flash -= dt;
+    for (const b of this.balls) if (b.voltPop > 0) b.voltPop -= dt;
     this.orbit.cool -= dt; this.kickL.flash -= dt; this.kickR.flash -= dt; this.kickC.flash -= dt;
     for (const h of this.hazards) h.phase += dt;
     if (this.Z.hazard === 'wind') this.wind = Math.sin(this.time * 0.6) * 260 * this.hazardScale;
@@ -911,6 +1020,11 @@ class PinTable {
       if (d.life <= 0 && SETTINGS.gore && Math.random() < 0.25 && this.splats.length < 40) this.splats.push({ x: d.x, y: d.y, r: 2 + Math.random() * 3, life: 5, seed: Math.random() * 1000, drop: true }); }
     this.blood = this.blood.filter(d => d.life > 0);
     for (const m of this.mudFx) { m.vy += 600 * dt; m.x += m.vx * dt; m.y += m.vy * dt; m.life -= dt; } this.mudFx = this.mudFx.filter(m => m.life > 0);
+    for (const p of this.mudAir) { p.x += p.vx * dt; p.y += p.vy * dt; p.vz -= 1100 * dt; p.z += p.vz * dt; p.spin += p.vs * dt;
+      if (p.z <= 0) { p.dead = true; if (p.splat && this.mudSplats.length < 60) this.mudSplats.push({ x: p.x, y: p.y, r: p.s * (p.chunk ? 1.8 : 1.4), life: 3 + Math.random(), seed: Math.random() * 10 }); } }
+    this.mudAir = this.mudAir.filter(p => !p.dead);
+    for (const q of this.mudSplats) q.life -= dt; this.mudSplats = this.mudSplats.filter(q => q.life > 0);
+    for (const r of this.mudRings) r.life -= dt; this.mudRings = this.mudRings.filter(r => r.life > 0);
     for (const b of this.balls) if (b.mud > 0) { if (Math.random() < b.mud / MUD_LEVELS * 0.3 && Math.hypot(b.vx, b.vy) > 200) this.mudFx.push({ x: b.x, y: b.y, vx: -b.vx * 0.1, vy: -b.vy * 0.1, life: 0.3, s: 1.5 + Math.random() * 1.5 }); }
     for (const sp of this.splats) sp.life -= dt; this.splats = this.splats.filter(sp => sp.life > 0);
     for (const e of this.enemies) if (SETTINGS.gore && e.hp <= e.maxHp / 2 && !e.dead) { e.drip = (e.drip || 0) - dt; if (e.drip <= 0) { e.drip = 0.35 + Math.random() * 0.3; this.blood.push({ x: e.x + (Math.random() - 0.5) * e.r, y: e.y + e.r * 0.3, vx: 0, vy: 20, life: 0.35, s: 2 }); } }
@@ -950,6 +1064,7 @@ class PinTable {
     }
     for (const b of [...this.balls]) {
       if (b.captured > 0 || b.frozen > 0) continue;
+      if (b.ramp) { this.rideRamp(b, dt); continue; }
       if (b.stuck) { // Honeyed Paddle: pinned to a resting flipper until it swings
         const st = b.stuck; st.t += (0.65 - st.t) * Math.min(1, 5 * dt); const f = st.f, c = Math.cos(f.a), s = Math.sin(f.a), r = st.t * this.flipLen, rr = BR + 8 - 2 * st.t - 0.5;
         b.x = f.px + f.side * c * r + f.side * s * rr; b.y = f.py + s * r - c * rr; b.vx = 0; b.vy = 0; st.hold += dt;
@@ -988,6 +1103,7 @@ class PinTable {
     const B = this.balls;
     for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) {
       const a = B[i], c = B[j], dx = c.x - a.x, dy = c.y - a.y, d = Math.hypot(dx, dy);
+      if (a.ramp || c.ramp) continue;
       if (d > 0 && d < 2 * BR) {
         const nx = dx / d, ny = dy / d, o = (2 * BR - d) / 2;
         a.x -= nx * o; a.y -= ny * o; c.x += nx * o; c.y += ny * o;
@@ -1033,6 +1149,7 @@ class PinTable {
       if (vn < 0) { b.vx -= 1.5 * vn * nx; b.vy -= 1.5 * vn * ny; }
       if (c.kind === 'bumper' && c.cool <= 0) {
         b.vx += nx * 480; b.vy += ny * 480; c.flash = 0.15; c.cool = 0.05;
+        this.bumperFx(c, nx, ny, Math.hypot(b.vx, b.vy));
         this.hit('bumper', this.s.bumper, c.x, c.y - c.r, b);
       }
     }
@@ -1109,6 +1226,11 @@ class PinTable {
     if (this.orbit.cool <= 0 && Math.hypot(b.x - this.orbit.x, b.y - this.orbit.y) < 24) {
       this.orbit.cool = 1.2; this.hit('orbit', this.s.orbit, 240, 60, b);
       if (this.skill.armed > 0 && this.skill.kind === 'orbit') this.perfectStart(b);
+    }
+    for (const rp of this.ramps || []) { // crossing the mouth line while moving up the ramp
+      const [x0, y0] = rp.pts[0], sNew = (b.x - x0) * rp.dx + (b.y - y0) * rp.dy, sOld = (ox - x0) * rp.dx + (oy - y0) * rp.dy, side = Math.abs((b.x - x0) * rp.dy - (b.y - y0) * rp.dx);
+      const v = b.vx * rp.dx + b.vy * rp.dy;
+      if (sOld < 0 && sNew >= 0 && side < 17 && v > 0) { b.ramp = { rp, s: sNew, v }; b.stuck = null; return; }
     }
     if (b.y > 740 && b.y < 800 && b.vy > 0) {
       if (b.x > 20 && b.x < 60 && this.kickL.enabled) this.kick(b, 'L');
@@ -1242,7 +1364,8 @@ class PinTable {
     this.ku = e => { if (e.code === 'Space' && this.spacePause) { this.spacePause = false; e.preventDefault(); return; } if (keymap[e.code]) { e.preventDefault(); this.press(keymap[e.code], false); } };
     window.addEventListener('keydown', this.kd); window.addEventListener('keyup', this.ku);
     this.pointers = {};
-    const toLogical = e => { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * TW, (e.clientY - r.top) / r.height * TH]; };
+    const toLogical = e => { const r = canvas.getBoundingClientRect(), X = (e.clientX - r.left) / r.width * TW;
+      return this.lean ? this.unproj(X, (e.clientY - r.top) / r.width * TW) : [X, (e.clientY - r.top) / r.height * TH]; };
     // Mouse: left button = left flipper, right button = right flipper, middle = launch. Anywhere except UI.
     const mouseAct = { 0: 'left', 2: 'right', 1: 'plunge' }, onUi = e => e.target.closest && e.target.closest('button, .hud, .topbar, #tip, .pause, .pausemenu, a, input');
     this.md = e => { if (this.paused || onUi(e)) return; const a = mouseAct[e.button]; if (a) { e.preventDefault(); this.press(a, true); } };
@@ -1260,6 +1383,7 @@ class PinTable {
     const up = e => { const a = this.pointers[e.pointerId]; if (a) { this.press(a, false); delete this.pointers[e.pointerId]; } };
     canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
     this.onResize = () => this.resize(); window.addEventListener('resize', this.onResize); this.resize();
+    requestAnimationFrame(() => { if (!this.stopped) this.resize(); }); setTimeout(() => { if (!this.stopped) this.resize(); }, 250); // again once the score bar and HUD have laid out
     this.last = performance.now();
     const loop = t => {
       if (this.stopped) return;
@@ -1272,15 +1396,46 @@ class PinTable {
   stop() { window.removeEventListener('mousedown', this.md); window.removeEventListener('mouseup', this.mu); window.removeEventListener('contextmenu', this.cm); this.stopped = true; window.removeEventListener('keydown', this.kd); window.removeEventListener('keyup', this.ku); window.removeEventListener('resize', this.onResize); }
   resize() {
     const p = this.cv.parentElement, dpr = window.devicePixelRatio || 1;
-    const sc = Math.min(p.clientWidth / TW, p.clientHeight / TH);
-    this.cv.style.width = TW * sc + 'px'; this.cv.style.height = TH * sc + 'px';
-    this.cv.width = Math.round(TW * sc * dpr); this.cv.height = Math.round(TH * sc * dpr); this.sc = sc * dpr;
+    this.lean = TILT_ON && !window.matchMedia(TILT_OFF_MQ).matches; let H = TH;
+    if (this.lean) { this.tiltY0 = 0; this.tiltY0 = this.proj(0, -10)[1] - TILT.top; H = this.proj(0, TH + 10)[1]; }
+    const pad = this.lean ? 0 : 34; // flat view: leave room for the canvas border and the wooden rim drawn around it
+    const sc = Math.min((p.clientWidth - pad) / TW, (p.clientHeight - pad) / H);
+    this.cv.style.width = TW * sc + 'px'; this.cv.style.height = H * sc + 'px';
+    this.cv.width = Math.round(TW * sc * dpr); this.cv.height = Math.round(H * sc * dpr); this.sc = sc * dpr;
+    this.cv.classList.toggle('tilt3d', this.lean);
+    if (this.lean) { // the flat floor is rendered a little larger than shown, so the far (shrunk) end stays smooth
+      if (!this.floorCv) this.floorCv = document.createElement('canvas');
+      this.floorSc = this.sc * 1.25; this.floorCv.width = Math.round((TW + 20) * this.floorSc); this.floorCv.height = Math.round((TH + 20) * this.floorSc); this.floorCtx = this.floorCv.getContext('2d');
+    }
+  }
+  // table point -> tilted canvas point (table units) and its depth scale k (1 at the near edge, smaller further away)
+  proj(x, y) { const s = Math.sin(TILT.a), c = Math.cos(TILT.a), u = TH - y, k = TILT.f / (TILT.f + u * s); return [TW / 2 + (x - TW / 2) * k, (TH - u * c) * k - this.tiltY0, k]; }
+  unproj(X, Y) { const s = Math.sin(TILT.a), c = Math.cos(TILT.a); Y += this.tiltY0; const u = TILT.f * (TH - Y) / (Y * s + c * TILT.f), k = TILT.f / (TILT.f + u * s); return [TW / 2 + (X - TW / 2) / k, TH - u]; }
+  composeTilt() {
+    const out = this.ctx, src = this.floorCv, fs = this.floorSc, S = this.sc, s = Math.sin(TILT.a), c = Math.cos(TILT.a), f = TILT.f;
+    out.setTransform(1, 0, 0, 1, 0, 0); out.clearRect(0, 0, this.cv.width, this.cv.height); out.imageSmoothingEnabled = true; out.imageSmoothingQuality = 'high';
+    const rowY = j => { const Y = j / S + this.tiltY0; return TH - f * (TH - Y) / (Y * s + c * f); }; // table y shown at canvas pixel row j
+    for (let j = 0; j < this.cv.height; j++) {
+      const y0 = rowY(j), y1 = rowY(j + 1); if (y1 < -10 || y0 > TH + 10) continue;
+      const a = Math.max(-10, y0), b = Math.min(TH + 10, y1), k = f / (f + (TH - (a + b) / 2) * s);
+      out.drawImage(src, 0, (a + 10) * fs, src.width, Math.max(1, (b - a) * fs), (TW / 2 - (TW / 2 + 10) * k) * S, j, (TW + 20) * k * S, 1);
+    }
+    // wooden cabinet rim around the leaning floor (replaces the flat CSS frame)
+    const q = [this.proj(-9, -9), this.proj(TW + 9, -9), this.proj(TW + 9, TH + 9), this.proj(-9, TH + 9)];
+    out.setTransform(S, 0, 0, S, 0, 0); out.lineJoin = 'round';
+    for (const [w, col] of [[13, INK], [9, '#7a4e26'], [3, INK]]) { out.beginPath(); q.forEach(([X, Y], i) => i ? out.lineTo(X, Y) : out.moveTo(X, Y)); out.closePath(); out.lineWidth = w; out.strokeStyle = col; out.stroke(); }
+    // upright layer, far to near so nearer things overlap farther ones
+    this.ups.sort((p, q) => p[3] - q[3] || p[1] - q[1]);
+    for (const [x, y, fn] of this.ups) { const [X, Y, k] = this.proj(x, y); out.save(); out.setTransform(S * k, 0, 0, S * k, X * S, Y * S); out.translate(-x, -y); out.textAlign = 'center'; out.textBaseline = 'alphabetic'; out.lineJoin = 'round'; fn(out); out.restore(); }
   }
 
   // ---------- rendering ----------
   render() {
-    const ctx = this.ctx, Z = this.Z;
-    ctx.setTransform(this.sc, 0, 0, this.sc, 0, 0);
+    const T = this.lean, ctx = T ? this.floorCtx : this.ctx, Z = this.Z;
+    // U(x, y, draw, layer): things that should stand up. Tilted: queued and drawn upright after the floor is warped. Flat: drawn now.
+    this.ups = []; const U = (x, y, fn, layer = 0) => T ? this.ups.push([x, y, fn, layer]) : fn(ctx);
+    if (T) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, this.floorCv.width, this.floorCv.height); ctx.setTransform(this.floorSc, 0, 0, this.floorSc, 10 * this.floorSc, 10 * this.floorSc); ctx.textAlign = 'center'; }
+    else ctx.setTransform(this.sc, 0, 0, this.sc, 0, 0);
     if (this.shake > 0) ctx.translate((Math.random() - 0.5) * 8, (Math.random() - 0.5) * 8);
     if (!this.bgCache) this.bgCache = paintForest(this);
     ctx.drawImage(this.bgCache, -10, -10, TW + 20, TH + 20);
@@ -1295,6 +1450,9 @@ class PinTable {
       else { ctx.fillStyle = col; blobPath(ctx, h, this.time); ctx.fill(); ctx.strokeStyle = INK; ctx.lineWidth = 3; ctx.stroke(); }
       if (this.slickMud) { ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.font = '13px "Fredoka", system-ui'; ctx.fillText('SLICK', h.x, h.y + 4); }
     }
+    for (const q of this.mudSplats) drawMudSplat(ctx, q);
+    for (const r of this.mudRings) { const k = 1 - r.life / 0.5, rr = 6 + k * 34; ctx.strokeStyle = `rgba(40,25,8,${0.6 * (1 - k)})`; ctx.lineWidth = 3 * (1 - k) + 1; ctx.beginPath(); ctx.ellipse(r.x, r.y, rr, rr * 0.8, 0, 0, 7); ctx.stroke(); }
+    for (const p of this.mudAir) { ctx.fillStyle = `rgba(0,0,0,${Math.max(0.08, 0.3 - p.z / 200)})`; ctx.beginPath(); ctx.ellipse(p.x, p.y, p.s * 1.1, p.s * 0.6, 0, 0, 7); ctx.fill(); }
     if (this.wind) { ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.font = '14px "Fredoka", system-ui'; ctx.fillText((this.wind > 0 ? 'WIND →' : '← WIND') + ' ' + Math.abs(Math.round(this.wind / 26)), 222, 470); }
     // walls
     const strokeSegs = (filter, color, w) => {
@@ -1320,9 +1478,24 @@ class PinTable {
       ctx.fillStyle = l.lit ? '#eafff6' : 'rgba(255,255,255,0.2)'; ctx.beginPath(); ctx.moveTo(l.x, l.y - 7); ctx.lineTo(l.x + 3, l.y - 1); ctx.lineTo(l.x, l.y); ctx.lineTo(l.x - 3, l.y - 1); ctx.fill(); }
     for (const c of this.circles) {
       if (c.kind === 'bumper') {
-        { const rr = c.r * (c.flash > 0 ? 1.1 : 1), fl = c.flash > 0; if (zk === 'desert') drawCactusBumper(ctx, c.x, c.y, rr, fl); else if (zk === 'lava') drawMagmaBumper(ctx, c.x, c.y, rr, fl, this.time); else if (BUMPERS[zk]) BUMPERS[zk](ctx, c.x, c.y, rr, fl, this.time); else drawMushroom(ctx, c.x, c.y, rr, fl); }
+        const k = c.pop > 0 ? 1 - c.pop / 0.4 : 1, bounce = c.pop > 0 ? 0.24 * Math.exp(-5 * k) * Math.cos(k * 16) : 0; // springy overshoot that settles
+        if (c.pop > 0) { const g = ctx.createRadialGradient(c.x, c.y, c.r * 0.6, c.x, c.y, c.r * 2.3), a = 0.55 * (1 - k); // light spilling onto the table
+          g.addColorStop(0, `rgba(255,240,160,${a})`); g.addColorStop(1, 'rgba(255,200,80,0)'); ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(c.x, c.y, c.r * 2.3, 0, 7); ctx.fill(); ctx.restore(); }
+        if (c.pop > 0) { ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(Math.atan2(c.hy, c.hx)); ctx.scale(1 - bounce * 0.6, 1 + bounce * 0.4); ctx.rotate(-Math.atan2(c.hy, c.hx)); ctx.translate(-c.x, -c.y); } // squashed along the hit, bulging across it
+        { const rr = c.r * (1 + Math.max(0, bounce) * 0.5), fl = c.flash > 0; if (zk === 'desert') drawCactusBumper(ctx, c.x, c.y, rr, fl); else if (zk === 'lava') drawMagmaBumper(ctx, c.x, c.y, rr, fl, this.time); else if (BUMPERS[zk]) BUMPERS[zk](ctx, c.x, c.y, rr, fl, this.time); else drawMushroom(ctx, c.x, c.y, rr, fl); }
+        if (c.pop > 0) ctx.restore();
       } else { ctx.beginPath(); ctx.arc(c.x, c.y, c.r + 1, 0, 7); ctx.fillStyle = c.kind === 'rim' ? '#f80' : '#9a9488'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke(); }
     }
+    for (const r of this.bumpRings) { const k = 1 - r.life / 0.32; ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.7 * (1 - k); ctx.strokeStyle = r.col; ctx.lineWidth = 4 * (1 - k) + 1; ctx.beginPath(); ctx.arc(r.x, r.y, r.r * (1.05 + k * 1.3), 0, 7); ctx.stroke(); ctx.restore(); }
+    for (const c of this.circles) if (c.star > 0) { // starburst where the ball struck
+      const k = c.star / 0.14, px = c.x + c.hx * c.r, py = c.y + c.hy * c.r, L = 10 + 12 * (1 - k), a0 = Math.atan2(c.hy, c.hx);
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = k; ctx.fillStyle = '#fff8d0'; ctx.beginPath();
+      for (let i = 0; i < 16; i++) { const a = a0 + i / 16 * 6.2832, rr = i % 2 ? L * 0.28 : L * (i % 4 ? 0.7 : 1); ctx.lineTo(px + Math.cos(a) * rr, py + Math.sin(a) * rr); }
+      ctx.closePath(); ctx.fill(); ctx.restore();
+    }
+    if (this.bumpSparks.length) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; // streaks: length follows speed, fade and thin as they die
+      for (const p of this.bumpSparks) { const k = p.life / p.max; ctx.globalAlpha = Math.min(1, k * 1.6); ctx.strokeStyle = p.col; ctx.lineWidth = p.w * (0.4 + 0.6 * k); ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035); ctx.stroke(); }
+      ctx.restore(); }
     if (this.hoop) {
       const h = this.hoop; ctx.strokeStyle = h.flash > 0 ? '#fff' : '#f80'; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.ellipse(h.x, h.y, 20, 6, 0, 0, 7); ctx.stroke();
@@ -1365,18 +1538,19 @@ class PinTable {
     // enemies & shots
     ctx.textBaseline = 'middle';
     for (const e of this.enemies) {
-      if (e.hitT > 0) drawImpact(ctx, e);
-      drawMonster(ctx, e, this.Z.enemy.kind || 'goblin');
-      if (e.hitT > 0) drawDizzy(ctx, e, this.time);
-      if (SETTINGS.hpBars && e.hp < e.maxHp) { ctx.fillStyle = INK; ctx.fillRect(e.x - 16, e.y - e.r - 12, 32, 6); ctx.fillStyle = '#ff4d6d'; ctx.fillRect(e.x - 15, e.y - e.r - 11, 30 * Math.max(0, e.hp) / e.maxHp, 4); }
+      U(e.x, e.y, c => { c.textBaseline = 'middle'; // stands on the board itself: its own feet shadow is the only contact, no base
+        if (e.hitT > 0) drawImpact(c, e);
+        drawMonster(c, e, this.Z.enemy.kind || 'goblin');
+        if (e.hitT > 0) drawDizzy(c, e, this.time);
+        if (SETTINGS.hpBars && e.hp < e.maxHp) { c.fillStyle = INK; c.fillRect(e.x - 16, e.y - e.r - 12, 32, 6); c.fillStyle = '#ff4d6d'; c.fillRect(e.x - 15, e.y - e.r - 11, 30 * Math.max(0, e.hp) / e.maxHp, 4); }
+        if (e.state === 'aim') { const urgent = e.aim < 1.5; c.font = 'bold 14px "Fredoka", system-ui'; c.fillStyle = urgent ? '#f55' : '#fc4'; c.fillText('⚠ ' + Math.ceil(e.aim) + 's · ' + e.dmg + ' dmg', e.x, e.y - 32); }
+        else if (e.frozen > 0) { c.font = 'bold 14px "Fredoka", system-ui'; c.fillStyle = '#8ef'; c.fillText('FROZEN', e.x, e.y - 32); } });
       if (e.state === 'aim') {
         const frac = 1 - e.aim / e.windup, urgent = e.aim < 1.5;
         ctx.strokeStyle = urgent ? '#f33' : '#fc4'; ctx.lineWidth = 3;
         ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 7, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2); ctx.stroke();
-        ctx.font = 'bold 14px "Fredoka", system-ui'; ctx.fillStyle = urgent ? '#f55' : '#fc4';
-        ctx.fillText('⚠ ' + Math.ceil(e.aim) + 's · ' + e.dmg + ' dmg', e.x, e.y - 32);
         if (urgent) { ctx.strokeStyle = 'rgba(255,50,50,' + (0.25 + 0.25 * Math.sin(this.time * 20)) + ')'; ctx.lineWidth = 1; ctx.setLineDash([4, 6]); ctx.beginPath(); ctx.moveTo(e.x, e.y); ctx.lineTo(222, 800); ctx.stroke(); ctx.setLineDash([]); }
-      } else if (e.frozen > 0) { ctx.font = 'bold 14px "Fredoka", system-ui'; ctx.fillStyle = '#8ef'; ctx.fillText('FROZEN', e.x, e.y - 32); }
+      }
     }
     ctx.textBaseline = 'alphabetic';
     for (const s of this.shots) if (s.bolt) { const k = 0.04; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(s.x - s.vx * k, s.y - s.vy * k); ctx.lineTo(s.x, s.y);
@@ -1393,8 +1567,44 @@ class PinTable {
       ctx.beginPath(); ctx.ellipse(222, 812, 34, 16, 0, Math.PI, 0); ctx.lineTo(256, 830); ctx.lineTo(188, 830); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.font = '18px "Fredoka", system-ui'; ctx.textBaseline = 'middle'; ctx.fillText(this.run.charIcon || '🙂', 222, 814); ctx.textBaseline = 'alphabetic';
       const r = this.run, w = 120; ctx.fillStyle = '#300'; ctx.fillRect(162, 833, w, 5); ctx.fillStyle = r.hp / r.maxHp < 0.3 ? '#f44' : '#4e6'; ctx.fillRect(162, 833, w * r.hp / r.maxHp, 5); }
+    // ramps: raised tracks, drawn over the table and under the balls
+    for (const rp of this.ramps || []) {
+      const path = () => { ctx.beginPath(); rp.pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); };
+      ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      // sample along the track so height (and the shadow that falls away from it) changes smoothly
+      const S = []; for (let d = 0; d <= rp.len; d += 8) { const q = this.rampPoint(rp, d); S.push([q.x, q.y, this.rampZ(rp, d)]); }
+      const SH = z => [z * 0.9, z * 1.25]; // shadow offset grows with height (light from the top-left)
+      ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 26;
+      ctx.beginPath(); S.forEach(([x, y, z], i) => { const [ox, oy] = SH(z); i ? ctx.lineTo(x + ox, y + oy) : ctx.moveTo(x + ox, y + oy); }); ctx.stroke();
+      for (let i = 6; i < S.length - 3; i += 9) { const [x, y, z] = S[i], [ox, oy] = SH(z); if (z < 8) continue; // support posts down to the floor
+        ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + ox, y + oy); ctx.stroke();
+        ctx.strokeStyle = '#8a8070'; ctx.lineWidth = 2.5; ctx.stroke(); }
+      path(); ctx.strokeStyle = INK; ctx.lineWidth = 34; ctx.stroke();
+      path(); ctx.strokeStyle = rp.flash > 0 ? '#fff4c0' : '#b4bfcc'; ctx.lineWidth = 28; ctx.stroke(); // one continuous base, then shading on top
+      path(); ctx.strokeStyle = rp.flash > 0 ? '#ffd86a' : rp.element === 'volt' ? '#4a6890' : '#6a7a90'; ctx.lineWidth = 20; ctx.stroke();
+      ctx.lineCap = 'butt';
+      for (let i = 1; i < S.length; i++) { const [ax, ay, az] = S[i - 1], [bx, by] = S[i], k = az / rp.h; // higher = lighter
+        ctx.strokeStyle = rp.flash > 0 ? '#fff4c0' : `rgb(${150 + 70 * k | 0},${160 + 70 * k | 0},${175 + 60 * k | 0})`; ctx.lineWidth = 28; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+        ctx.strokeStyle = rp.flash > 0 ? '#ffd86a' : rp.element === 'volt' ? `rgb(${60 + 40 * k | 0},${80 + 50 * k | 0},${120 + 60 * k | 0})` : `rgb(${80 + 50 * k | 0},${95 + 50 * k | 0},${115 + 50 * k | 0})`; ctx.lineWidth = 20; ctx.stroke(); }
+      ctx.lineCap = 'round';
+      if (rp.element === 'volt') for (let i = 0; i < S.length; i += 14) { const [x, y] = S[i], on = Math.sin(this.time * 9 + i) > 0.6; // storm rods along the rail
+        ctx.fillStyle = on ? '#bfe6ff' : '#4a6a90'; ctx.beginPath(); ctx.arc(x, y, on ? 3.5 : 2.5, 0, 7); ctx.fill(); }
+      path(); ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 2; ctx.setLineDash([6, 10]); ctx.stroke(); ctx.setLineDash([]);
+      const [x0, y0] = rp.pts[0], pulse = 0.5 + 0.5 * Math.sin(this.time * 6); // arrows at the mouth: shoot here
+      for (let k = 0; k < 3; k++) { const ax = x0 + rp.dx * (k * 14 - 6), ay = y0 + rp.dy * (k * 14 - 6), a = Math.atan2(rp.dy, rp.dx);
+        ctx.save(); ctx.translate(ax, ay); ctx.rotate(a); ctx.fillStyle = `rgba(255,${200 + 55 * pulse | 0},80,${0.45 + 0.4 * ((pulse + k / 3) % 1)})`;
+        ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(-4, -7); ctx.lineTo(-4, 7); ctx.closePath(); ctx.fill(); ctx.restore(); }
+      ctx.fillStyle = '#ffd86a'; ctx.font = 'bold 12px "Fredoka", system-ui'; ctx.textAlign = 'center'; ctx.fillText('RAMP', x0 + 4, y0 + 22);
+      ctx.restore();
+    }
     // balls
-    for (const b of this.balls) {
+    for (const b of this.balls) if (b.z > 0) { ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.beginPath(); ctx.ellipse(b.x + b.z * 0.9, b.y + b.z * 1.25, BR * 0.9, BR * 0.7, 0, 0, 7); ctx.fill(); } // on a ramp: its shadow stays on the floor
+    for (const b of this.balls) U(b.x, b.y, ctx => {
+      const zs = 1 + (b.z || 0) / 150; if (zs !== 1) { ctx.save(); ctx.translate(b.x, b.y); ctx.scale(zs, zs); ctx.translate(-b.x, -b.y); } // nearer the eye
+      if (b.volt > 0) { const n = 5 + b.volt * 2, k = 1 + (b.voltPop > 0 ? b.voltPop * 2 : 0); ctx.strokeStyle = '#bfe6ff'; ctx.lineWidth = 1.6; // crackling coat
+        ctx.fillStyle = 'rgba(120,190,255,0.3)'; ctx.beginPath(); ctx.arc(b.x, b.y, (BR + 7) * k, 0, 7); ctx.fill();
+        for (let i = 0; i < n; i++) { let a = i / n * 6.283 + this.time * 7, rr = BR + 1; ctx.beginPath(); ctx.moveTo(b.x + Math.cos(a) * rr, b.y + Math.sin(a) * rr);
+          for (let j = 0; j < 3; j++) { a += (Math.random() - 0.5) * 0.6; rr += 2.5 * k; ctx.lineTo(b.x + Math.cos(a) * rr, b.y + Math.sin(a) * rr); } ctx.stroke(); } }
       const rg = ctx.createRadialGradient(b.x - 3, b.y - 3, 1, b.x, b.y, BR);
       const col = b.frozen > 0 ? '#8ef' : b.charged > 0 ? '#c8f' : b.venom > 0 ? '#7d4' : b.stuck ? '#fb4' : '#eee';
       rg.addColorStop(0, '#fff'); rg.addColorStop(1, col === '#eee' ? '#778' : col);
@@ -1402,7 +1612,9 @@ class PinTable {
       ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(b.x, b.y, BR, 0, 7); ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke();
       ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(b.x - BR * 0.35, b.y - BR * 0.4, BR * 0.3, BR * 0.18, -0.6, 0, 7); ctx.fill();
       if (b.mud > 0 || b.mudHit > 0) drawMud(ctx, b, this.time);
-    }
+      if (zs !== 1) ctx.restore();
+    });
+    for (const p of this.mudAir) U(p.x, p.y, c => drawMudBit(c, p), 1);
     // Perfect Start targets
     { const sk = this.skill, ready = this.balls.some(b => b.inLane() && b.y > 740 && b.auto < 0), pulse = 0.5 + 0.5 * Math.sin(this.time * 8);
       if (sk.kind === 'lane' && this.lanes[sk.lane] && (ready || sk.armed > 0)) { const l = this.lanes[sk.lane]; ctx.strokeStyle = `rgba(255,210,60,${0.5 + 0.5 * pulse})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(l.x, l.y, 13 + pulse * 3, 0, 7); ctx.stroke(); ctx.fillStyle = '#fd3'; ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.fillText('★', l.x, l.y - 18); }
@@ -1429,11 +1641,12 @@ class PinTable {
         if (this.focusT > 0) { const d = s.type === 'potion' ? POTIONS[this.run.potions[s.i]].desc : GADGETS[this.run.gadget].desc; ctx.font = '14px "Fredoka", system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(30, 600, 384, 24); ctx.fillStyle = '#cdf'; ctx.fillText(d, 222, 613); } }
       ctx.textBaseline = 'alphabetic'; }
     ctx.font = '17px "Luckiest Guy", "Fredoka", system-ui'; ctx.lineJoin = 'round';
-    for (const f of this.floats) { ctx.globalAlpha = Math.min(1, f.life * 2); ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.strokeText(f.text, f.x, f.y); ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y); }
+    for (const f of this.floats) U(f.x, f.y, ctx => { ctx.font = '17px "Luckiest Guy", "Fredoka", system-ui'; ctx.lineJoin = 'round'; ctx.globalAlpha = Math.min(1, f.life * 2); ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.strokeText(f.text, f.x, f.y); ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y); ctx.globalAlpha = 1; }, 2);
     for (const m of this.mudFx) { ctx.globalAlpha = Math.min(1, m.life * 4); ctx.fillStyle = m.col || '#5a3a1a'; ctx.beginPath(); ctx.arc(m.x, m.y, m.s, 0, 7); ctx.fill(); } ctx.globalAlpha = 1;
     for (const d of this.blood) { ctx.fillStyle = '#b3121f'; ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(d.x, d.y, d.s, 0, 7); ctx.fill(); ctx.stroke(); }
-    for (const f of this.dmgFloats) { ctx.globalAlpha = Math.min(1, f.life * 2.5); ctx.font = f.size + 'px "Luckiest Guy", "Fredoka", system-ui'; ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.strokeText(f.text, f.x, f.y); ctx.fillStyle = f.col; ctx.fillText(f.text, f.x, f.y); }
+    for (const f of this.dmgFloats) U(f.x, f.y, ctx => { ctx.lineJoin = 'round'; ctx.globalAlpha = Math.min(1, f.life * 2.5); ctx.font = f.size + 'px "Luckiest Guy", "Fredoka", system-ui'; ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.strokeText(f.text, f.x, f.y); ctx.fillStyle = f.col; ctx.fillText(f.text, f.x, f.y); ctx.globalAlpha = 1; }, 2);
     ctx.globalAlpha = 1;
+    U(TW / 2, 420, ctx => {
     if (this.banners.length) {
       const bn = this.banners[0]; ctx.globalAlpha = Math.min(1, bn.life * 2);
       ctx.font = '34px "Luckiest Guy", "Fredoka", system-ui'; ctx.lineJoin = 'round';
@@ -1442,8 +1655,10 @@ class PinTable {
     }
     if (this.cashing > 0) { ctx.fillStyle = 'rgba(253,221,51,0.85)'; ctx.font = 'bold 16px "Fredoka", system-ui'; ctx.fillText(CASHOUT_LABEL, 222, 290); ctx.font = 'bold 56px "Fredoka", system-ui'; ctx.fillText(Math.ceil(this.cashing), 222, 345); ctx.fillStyle = 'rgba(253,221,51,0.6)'; ctx.fillRect(122, 360, 200 * (1 - this.cashing / this.cashTotal), 6); }
     if (this.tilted) { ctx.font = '72px "Luckiest Guy", "Fredoka", system-ui'; ctx.strokeStyle = INK; ctx.lineWidth = 8; ctx.strokeText('TILT', 222, 380); ctx.fillStyle = '#ff3b3b'; ctx.fillText('TILT', 222, 380); }
+    }, 3);
     if (this.paused) { ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(0, 0, TW, TH); }
-    if (this.balls.some(b => b.inLane() && b.y > 740 && b.auto < 0)) { ctx.fillStyle = 'rgba(255,255,255,' + (0.5 + 0.5 * Math.sin(this.time * 5)) + ')'; ctx.font = 'bold 14px "Fredoka", system-ui'; ctx.fillText('HOLD SPACE', 442, 680); ctx.fillText('LAUNCH ↓', 442, 696); }
+    if (this.balls.some(b => b.inLane() && b.y > 740 && b.auto < 0)) U(442, 690, ctx => { ctx.font = 'bold 14px "Fredoka", system-ui'; ctx.fillStyle = 'rgba(255,255,255,' + (0.5 + 0.5 * Math.sin(this.time * 5)) + ')'; ctx.font = 'bold 14px "Fredoka", system-ui'; ctx.fillText('HOLD SPACE', 442, 680); ctx.fillText('LAUNCH ↓', 442, 696); }, 3);
+    if (T) this.composeTilt();
   }
 
   // ---------- HUD (DOM) ----------

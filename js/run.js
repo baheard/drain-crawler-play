@@ -6,7 +6,7 @@ const lore = (a, n) => { const z = ZONES[n.zone]; return rnd(a).replace(/\{e\}/g
 const rnd = a => a[Math.floor(Math.random() * a.length)];
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const app = () => document.getElementById('app');
-const save = () => { try { localStorage.setItem(SAVE_KEY, JSON.stringify(RUN)); } catch (e) { } };
+const save = () => { if (RUN && RUN.lab) return; try { localStorage.setItem(SAVE_KEY, JSON.stringify(RUN)); } catch (e) { } };
 const clearSave = () => { try { localStorage.removeItem(SAVE_KEY); } catch (e) { } };
 
 function gainRelic(id) { if (!RUN.relics.includes(id)) { RUN.relics.push(id); const r = RELICS[id]; if (r.onGain) r.onGain(RUN.stats, RUN); } return RELICS[id].name; }
@@ -76,7 +76,7 @@ function enchantScreen(id, done) {
   el.querySelectorAll('.card[data-s]').forEach(c => c.onclick = () => { RUN.paddles[c.dataset.s] = id; save(); done(); });
 }
 // Feedback goes to GitHub issues on the public play repo (tester needs a GitHub account).
-const GAME_VERSION = 'v0.25';
+const GAME_VERSION = 'v0.26';
 function feedbackUrl() {
   const r = typeof RUN !== 'undefined' && RUN ? RUN : null;
   const ctx = r ? `Hero: ${CHARACTERS[r.char] ? CHARACTERS[r.char].name : r.char} · Act ${r.act} · HP ${r.hp}/${r.maxHp} · ${r.stats.balls} balls` : 'Title screen';
@@ -148,7 +148,7 @@ function relicCard(id, extra = '') { const r = RELICS[id]; return `<div class="c
 // ---------- achievements (permanent, across runs) ----------
 const ACH_KEY = SAVE_KEY + 'Ach';
 function achState() { let a = null; try { a = JSON.parse(localStorage.getItem(ACH_KEY)); } catch (e) { } return a || { got: {}, life: { kills: 0, wins: {} } }; }
-function achSave(a) { try { localStorage.setItem(ACH_KEY, JSON.stringify(a)); } catch (e) { } }
+function achSave(a) { if (RUN && RUN.lab) return; try { localStorage.setItem(ACH_KEY, JSON.stringify(a)); } catch (e) { } }
 function achCheck(ev, ctx) {
   const a = achState(); ctx.life = a.life; ctx.hero = RUN.char; const fresh = [];
   for (const x of ACHIEVEMENTS) {
@@ -184,11 +184,11 @@ function titleScreen() {
   RUN = null;
   let saved = null; try { saved = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { }
   const el = screen(`${feedbackBtn('fb-title')}<h1 class="logo">DRAIN<br>CRAWLER</h1><p class="sub">an epic saga of steel, sorcery, and flippers</p><p class="small lore">${LORE.title}</p>
-    <button class="btn big" id="new">New Run</button>${saved ? '<button class="btn" id="cont">Continue Run</button>' : ''}<button class="btn" id="achbtn">🏆 Achievements <small>${(() => { const a = achState(); return ACHIEVEMENTS.filter(x => a.got[x.id]).length + '/' + ACHIEVEMENTS.length; })()}</small></button>
+    <button class="btn big" id="new">New Run</button>${saved ? '<button class="btn" id="cont">Continue Run</button>' : ''}<button class="btn" id="labbtn">🧪 Test Lab</button><button class="btn" id="achbtn">🏆 Achievements <small>${(() => { const a = achState(); return ACHIEVEMENTS.filter(x => a.got[x.id]).length + '/' + ACHIEVEMENTS.length; })()}</small></button>
     <details class="how"><summary><b>How it works</b></summary> Journey across a branching map. Every battle is a pinball table (this is normal). Complete each battle's quest. Your health AND your pouch of balls carry across the whole run: run out of either and the saga ends.
     Enemies run onto the table, wind up, and fire at your pilot capsule — smash them with the ball. Drains hurt too.
     Win tables for gold, upgrades, potions and relics that stack into builds: kickbacks, multipliers, extra balls, last-ball martyr, elemental.</details>`, 'title');
-  el.querySelector('#new').onclick = charScreen; el.querySelector('#achbtn').onclick = achScreen;
+  el.querySelector('#new').onclick = charScreen; el.querySelector('#achbtn').onclick = achScreen; el.querySelector('#labbtn').onclick = () => labScreen();
   if (saved) el.querySelector('#cont').onclick = () => {
     RUN = saved;
     // A battle left partway through restarts from its intro, with the pre-battle HP/balls that were saved on entering it.
@@ -312,6 +312,7 @@ function playTable(n) {
   t.start(app().querySelector('canvas'), app().querySelector('.hud'));
 }
 function tableDone(n, info) {
+  if (n.lab) return labScreen(); // Test Lab battles go straight back to the lab
   RUN.kills += info.kills; RUN.tables++;
   if (info.dead || !info.win) return gameOver((info.dead ? 'Your hero has fallen in battle.' : `Your pouch is empty — the quest ended at Chapter ${info.chapter + 1} of ${info.chapters}.`) + '<br><i>' + lore(LORE.lose, n) + '</i>');
   const f = floorIndex(RUN.row);

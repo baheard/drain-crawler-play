@@ -6,7 +6,8 @@ const CASHOUT_TIME = 10;          // normal departure
 const QUICK_ESCAPE_TIME = 0;      // quick escape is instant
 const QUICK_ESCAPE_WINDOW = 3;    // seconds after the quest completes that quick escape is offered
 const PROVING_GROUNDS = 2;        // first N battles: unlimited kickbacks both sides, drains cost nothing
-const MUD_LEVELS = 5, MUD_DRAG = 0.21; // mud status: a patch coats the ball to MUD_LEVELS; each flipper hit knocks off one level; drag per level per second (× hazardScale)
+const VOLT_HITS = 3; // lightning coat (mountain ramps): monster hits it lasts, each arcing to two more monsters
+const MUD_LEVELS = 3, MUD_DRAG = 0.35; // mud status: any pass through a patch coats the ball back to MUD_LEVELS; each flipper hit knocks off one level; drag per level per second (× hazardScale)
 const SEALED_ACTS = 1;            // in acts 1..N the outlanes are sealed: balls can only drain down the center
 const CHAOS_FROM_ACT = 3;         // from this act on, every battle gets a random curse
 // Focus (slow-mo to pick items). Per act: [time speed while focused, real seconds it lasts]. Cooldown between uses.
@@ -19,7 +20,7 @@ const BASE_STATS = () => ({
   balls: 6, mult: 1, // balls = your pouch for the whole run
   bumper: 100, sling: 40, standup: 250, drop: 300, dropBank: 1500, lane: 200, laneSet: 1000,
   spinner: 20, kickback: 500, orbit: 800, saucer: 1200, enemy: 1500, hoop: 3000,
-  kickCharges: 1, ballSave: 5, flipPower: 1, potionSlots: 3, goldMult: 1, noSave: false,
+  kickCharges: 1, ballSave: 5, flipPower: 1, potionSlots: 2, goldMult: 1, noSave: false,
   multReq: 1, damage: 1, drainDmg: 10, perfect: 2500, skillBand: 1, // scales hit-count thresholds for Mult bonuses (lower = easier)
 });
 
@@ -159,7 +160,7 @@ const UPGRADES = [
 // Zones (themes) — each act region has hazards & enemies
 const ZONES = {
   arcade: { name: 'Greenwood Glade', color: '#4cf', accent: '#f4c', bg: ['#140a2a', '#05030d'], enemy: { name: 'Goblin', icon: '👺', kind: 'goblin' }, hazard: null, desc: 'Quiet woods. Classic tables, no hazards.' },
-  swamp: { name: 'Murk Swamp', color: '#7d5', accent: '#cb4', bg: ['#0f2016', '#030804'], enemy: { name: 'Bog Toad', icon: '🐸', kind: 'toad' }, hazard: 'mud', desc: 'Mud patches coat the ball and slow it down. Five flipper hits knock the mud off.' },
+  swamp: { name: 'Murk Swamp', color: '#7d5', accent: '#cb4', bg: ['#0f2016', '#030804'], enemy: { name: 'Bog Toad', icon: '🐸', kind: 'toad' }, hazard: 'mud', desc: 'Mud patches coat the ball and slow it down. Three flipper hits knock the mud off; going back in re-cakes it.' },
   lava: { name: 'Magma Forge', color: '#f73', accent: '#fd3', bg: ['#2a0a05', '#0a0201'], enemy: { name: 'Fire Imp', icon: '👹', kind: 'imp' }, hazard: 'lava', desc: 'Lava vents erupt and fling the ball around.' },
   desert: { name: 'Sunscorch Dunes', color: '#ec7', accent: '#f83', bg: ['#2a1d0a', '#0a0702'], enemy: { name: 'Sand Scorpion', icon: '🦂', kind: 'scorpion' }, hazard: 'sand', desc: 'Sand traps bog the ball down. Scorpions shoot fast.' },
   court: { name: 'Neon Court', color: '#fa3', accent: '#3af', bg: ['#1f1206', '#070402'], enemy: { name: 'Troll Guard', icon: '🧌', kind: 'troll' }, hazard: 'wind', desc: 'Sink the hoop for 3-pointers. Crosswinds blow.' },
@@ -173,7 +174,11 @@ const ACT_ZONES = [['arcade', 'swamp', 'jungle', 'village'], ['lava', 'desert', 
 
 // Table layouts. Playfield x 20..425, y 60..540 is free for layout content.
 const LAYOUTS = {
-  classic: { name: 'Neon Classic', bumpers: [[170, 215, 24], [275, 215, 24], [222, 295, 24]], lanes: [172, 222, 272], drops: [{ a: [34, 300], b: [48, 400], n: 3 }], spinners: [[392, 330, 36]], hazards: [[222, 440, 55]] },
+  classic: { name: 'Neon Classic', bumpers: [[170, 215, 24], [275, 215, 24], [222, 295, 24]], lanes: [172, 222, 272], drops: [{ a: [34, 300], b: [48, 400], n: 3 }], spinners: [[392, 330, 36]], hazards: [[222, 440, 55]],
+    // TRIAL ramp, laid out like a real left ramp (e.g. Ghostbusters): the mouth sits on the left edge, just inside the orbit,
+    // facing the right flipper (a cross-table shot). It climbs the left side, crosses over the top lanes, and a wire brings it
+    // down the right side into the right inlane, back to the right flipper so the shot can be repeated.
+    ramps: [{ path: [[92, 420], [74, 340], [62, 250], [66, 165], [100, 104], [170, 76], [250, 72], [330, 92], [382, 150], [402, 250], [400, 360], [388, 460], [372, 540]], apex: 5 }] },
   gauntlet: { name: 'The Gauntlet', bumpers: [[135, 205, 20], [222, 175, 20], [310, 205, 20], [178, 285, 20], [268, 285, 20]], lanes: [197, 247], standups: [[[30, 380], [30, 450]], [[415, 380], [415, 450]]], spinners: [[222, 400, 44]], hazards: [[120, 470, 45], [325, 470, 45]] },
   vault: { name: 'The Vault', saucers: [[222, 235]], bumpers: [[140, 330, 22], [305, 330, 22]], drops: [{ a: [34, 250], b: [44, 350], n: 3 }, { a: [411, 250], b: [401, 350], n: 3 }], lanes: [172, 222, 272], hazards: [[222, 420, 50]] },
   orbit: { name: 'Orbiter', bumpers: [[222, 260, 26], [150, 345, 18], [295, 345, 18]], walls: [[[88, 190], [88, 420]], [[357, 190], [357, 420]]], spinners: [[54, 300, 50], [391, 300, 50]], drops: [{ a: [180, 430], b: [265, 430], n: 4 }], lanes: [172, 222, 272], hazards: [[222, 180, 40]] },
@@ -228,7 +233,7 @@ const CHARACTERS = {
   bruiser: { name: 'Brakka the Unflipped', icon: '🪓', color: '#f64', desc: 'Kickback specialist. Both outlanes kick from the start. 90 HP.',
     relics: ['twin_springs'], gadget: 'air_cannon', potions: [], setup: s => { s.kickCharges = 2; s.kickback += 300; s.hp = 90; } },
   trickster: { name: 'Vesh, Thief of Multipliers', icon: '🗡', color: '#c6f', desc: 'Mult specialist. Mult thresholds are easier; carries an extra potion slot.',
-    relics: ['hair_trigger'], gadget: 'overdrive', potions: [], setup: s => { s.potionSlots = 4; s.mult = 1.25; } },
+    relics: ['hair_trigger'], gadget: 'overdrive', potions: [], setup: s => { s.potionSlots = 3; s.mult = 1.25; } },
   martyr: { name: 'Sister Ondine, Last of Her Order', icon: '🕯', color: '#fc4', desc: 'Only 4 balls and 60 HP, but the last ball burns bright. High risk, huge payouts.',
     relics: ['ember_wick'], gadget: 'lifeline', potions: [], setup: s => { s.balls = 4; s.hp = 60; } },
   kestrel: { name: 'Dame Kestrel, the First Strike', icon: '🏹', color: '#fd3', desc: 'Perfect Start specialist. Every launch is a chance at glory.',
