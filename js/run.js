@@ -76,7 +76,7 @@ function enchantScreen(id, done) {
   el.querySelectorAll('.card[data-s]').forEach(c => c.onclick = () => { RUN.paddles[c.dataset.s] = id; save(); done(); });
 }
 // Feedback goes to GitHub issues on the public play repo (tester needs a GitHub account).
-const GAME_VERSION = 'v0.27';
+const GAME_VERSION = 'v0.28';
 function feedbackUrl() {
   const r = typeof RUN !== 'undefined' && RUN ? RUN : null;
   const ctx = r ? `Hero: ${CHARACTERS[r.char] ? CHARACTERS[r.char].name : r.char} · Act ${r.act} · HP ${r.hp}/${r.maxHp} · ${r.stats.balls} balls` : 'Title screen';
@@ -89,7 +89,7 @@ function topbar() {
   const relics = r.relics.map(id => `<span class="relic r-${RELICS[id].rarity}" data-tip="${esc(tipFor.relic(id))}">${RELICS[id].icon}</span>`).join('');
   const pots = Array.from({ length: r.stats.potionSlots }, (_, i) => { const id = r.potions[i]; return id ? `<span class="potslot" data-tip="${esc(tipFor.potion(id))}">${POTIONS[id].icon}</span>` : '<span class="potslot empty" data-tip="Empty potion slot"></span>'; }).join('');
   const gd = r.gadget ? `<span class="potslot gadget" data-tip="${esc(tipFor.gadget(r.gadget))}">${GADGETS[r.gadget].icon}</span>` : '';
-  return `<div class="topbar"><span class="who">${r.charIcon} ${CHARACTERS[r.char].name}</span>
+  return `<div class="topbar"><span class="who">${r.charIcon} ${CHARACTERS[r.char].name}</span><button class="sheetbtn" data-tip="Character sheet: your stats and what they do (C)">📜</button>
     <span class="hp">❤ ${r.hp}/${r.maxHp}</span><span class="gold">◉ ${r.gold}</span><span>Act ${r.act}</span>
     <span>⚪ ${r.stats.balls} balls · Mult ×${+r.stats.mult.toFixed(2)}</span>
     <span class="pots">${pots}${gd}</span>${paddleChips()}<span class="relics">${relics}</span>${feedbackBtn('fb-top')}</div>`;

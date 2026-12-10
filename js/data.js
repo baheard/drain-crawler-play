@@ -175,10 +175,10 @@ const ACT_ZONES = [['arcade', 'swamp', 'jungle', 'village'], ['lava', 'desert', 
 // Table layouts. Playfield x 20..425, y 60..540 is free for layout content.
 const LAYOUTS = {
   classic: { name: "The King's Road", bumpers: [[170, 215, 24], [275, 215, 24], [222, 295, 24]], lanes: [172, 222, 272], drops: [{ a: [34, 300], b: [48, 400], n: 3 }], spinners: [[392, 330, 36]], hazards: [[222, 440, 55]],
-    // TRIAL ramp, laid out like a real left ramp (e.g. Ghostbusters): the mouth sits on the left edge, just inside the orbit,
-    // facing the right flipper (a cross-table shot). It climbs the left side, crosses over the top lanes, and a wire brings it
-    // down the right side into the right inlane, back to the right flipper so the shot can be repeated.
-    ramps: [{ path: [[92, 420], [74, 340], [62, 250], [66, 165], [100, 104], [170, 76], [250, 72], [330, 92], [382, 150], [402, 250], [400, 360], [388, 460], [372, 540]], apex: 5 }] },
+    // TRIAL ramp. The mouth is a walled funnel left of centre, where right-flipper shots actually land (measured: they cross
+    // y=440 at x 115-190, heading about -108 degrees, 1,000-1,900 px/s). It climbs the left side, crosses over the top lanes,
+    // and a wire brings it down the right side into the right inlane, back to the right flipper so it can be shot again.
+    ramps: [{ path: [[150, 440], [122, 354], [108, 260], [114, 175], [150, 118], [222, 92], [300, 98], [352, 135], [380, 210], [390, 310], [386, 420], [372, 540]], apex: 5, up: 1100 }] },
   gauntlet: { name: 'The Gauntlet', bumpers: [[135, 205, 20], [222, 175, 20], [310, 205, 20], [178, 285, 20], [268, 285, 20]], lanes: [197, 247], standups: [[[30, 380], [30, 450]], [[415, 380], [415, 450]]], spinners: [[222, 400, 44]], hazards: [[120, 470, 45], [325, 470, 45]] },
   vault: { name: 'The Vault', saucers: [[222, 235]], bumpers: [[140, 330, 22], [305, 330, 22]], drops: [{ a: [34, 250], b: [44, 350], n: 3 }, { a: [411, 250], b: [401, 350], n: 3 }], lanes: [172, 222, 272], hazards: [[222, 420, 50]] },
   orbit: { name: 'Orbiter', bumpers: [[222, 260, 26], [150, 345, 18], [295, 345, 18]], walls: [[[88, 190], [88, 420]], [[357, 190], [357, 420]]], spinners: [[54, 300, 50], [391, 300, 50]], drops: [{ a: [180, 430], b: [265, 430], n: 4 }], lanes: [172, 222, 272], hazards: [[222, 180, 40]] },

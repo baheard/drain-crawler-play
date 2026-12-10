@@ -744,10 +744,15 @@ class PinTable {
       const [x0, y0] = pts[0], [x1, y1] = pts[1], l = Math.hypot(x1 - x0, y1 - y0), dx = (x1 - x0) / l, dy = (y1 - y0) / l;
       const rp = { pts, cum, len: cum[cum.length - 1], apexS: cum[rd.apex], dx, dy, flash: 0, cool: 0, up: rd.up || 1500, down: rd.down || 700,
         h: rd.h || 38, element: rd.element || (this.node.zone === 'mountain' ? 'volt' : null) }; // mountain ramps run past storm rods: they charge the ball
-      // the mouth: two short guide rails either side of the entrance
-      for (const k of [-1, 1]) { const gx = x0 - dy * 20 * k, gy = y0 + dx * 20 * k; seg(gx - dx * 4, gy - dy * 4, gx + dx * 30, gy + dy * 30, { kind: 'rampRail', e: 0.4 }); }
+      // the mouth: a funnel of two walls, wide at the bottom (34 each side, 56 back) and narrowing to the 22-wide entrance
+      rp.funnel = [-1, 1].map(k => { const ax = x0 - dx * 56 - dy * 34 * k, ay = y0 - dy * 56 + dx * 34 * k, bx = x0 + dx * 6 - dy * 23 * k, by = y0 + dy * 6 + dx * 23 * k;
+        seg(ax, ay, bx, by, { kind: 'rampRail', e: 0.35 }); return [ax, ay, bx, by]; });
       return rp;
     });
+    // ramp stands: a few posts holding the ramp up. Where each meets the floor it is a small bouncy post the ball can hit.
+    for (const rp of this.ramps) rp.stands = (this.L.ramps.find(d => d.path === rp.pts).stands || [0.2, 0.55, 0.82]).map(f => {
+      const q = this.rampPoint(rp, rp.len * f), z = this.rampZ(rp, rp.len * f), c = { x: q.x + z * 0.9, y: q.y + z * 1.25, r: 7, kind: 'stand', flash: 0, cool: 0, top: [q.x, q.y] };
+      C.push(c); return c; });
   }
   rampZ(rp, s) { // height above the floor: climbs to full height at the apex, then eases down toward the exit, which drops into the inlane
     if (s <= 0) return 0; if (s <= rp.apexS) return rp.h * Math.sin(Math.PI / 2 * s / rp.apexS);
@@ -1147,6 +1152,9 @@ class PinTable {
       b.x = c.x + nx * rr; b.y = c.y + ny * rr;
       const vn = b.vx * nx + b.vy * ny;
       if (vn < 0) { b.vx -= 1.5 * vn * nx; b.vy -= 1.5 * vn * ny; }
+      if (c.kind === 'stand' && c.cool <= 0) { // ramp stand: a small kick and a few points
+        b.vx += nx * 260; b.vy += ny * 260; c.flash = 0.15; c.cool = 0.08; this.hit('stand', this.s.stand || 150, c.x, c.y - c.r, b);
+      }
       if (c.kind === 'bumper' && c.cool <= 0) {
         b.vx += nx * 480; b.vy += ny * 480; c.flash = 0.15; c.cool = 0.05;
         this.bumperFx(c, nx, ny, Math.hypot(b.vx, b.vy));
@@ -1230,7 +1238,7 @@ class PinTable {
     for (const rp of this.ramps || []) { // crossing the mouth line while moving up the ramp
       const [x0, y0] = rp.pts[0], sNew = (b.x - x0) * rp.dx + (b.y - y0) * rp.dy, sOld = (ox - x0) * rp.dx + (oy - y0) * rp.dy, side = Math.abs((b.x - x0) * rp.dy - (b.y - y0) * rp.dx);
       const v = b.vx * rp.dx + b.vy * rp.dy;
-      if (sOld < 0 && sNew >= 0 && side < 17 && v > 0) { b.ramp = { rp, s: sNew, v }; b.stuck = null; return; }
+      if (sOld < 0 && sNew >= 0 && side < 22 && v > 0) { b.ramp = { rp, s: sNew, v }; b.stuck = null; return; }
     }
     if (b.y > 740 && b.y < 800 && b.vy > 0) {
       if (b.x > 20 && b.x < 60 && this.kickL.enabled) this.kick(b, 'L');
@@ -1442,6 +1450,43 @@ class PinTable {
     if (this.isLast()) { ctx.strokeStyle = `rgba(255,60,40,${0.35 + 0.2 * Math.sin(this.time * 6)})`; ctx.lineWidth = 10; ctx.strokeRect(5, 5, TW - 10, TH - 10); }
     ctx.globalAlpha = 0.14; ctx.fillStyle = '#fff1cf'; ctx.font = '40px "Luckiest Guy", "Fredoka", system-ui'; ctx.textAlign = 'center';
     ctx.fillText(this.L.name.toUpperCase(), 222, 520); ctx.globalAlpha = 1;
+    // ramps: raised tracks, drawn on the floor UNDER the table parts, so lanes, targets and bumpers stay visible; only a ball riding it is drawn on top
+    for (const rp of this.ramps || []) {
+      const path = () => { ctx.beginPath(); rp.pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); };
+      ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      // sample along the track so height (and the shadow that falls away from it) changes smoothly
+      const S = []; for (let d = 0; d <= rp.len; d += 8) { const q = this.rampPoint(rp, d); S.push([q.x, q.y, this.rampZ(rp, d)]); }
+      const SH = z => [z * 0.9, z * 1.25]; // shadow offset grows with height (light from the top-left)
+      ctx.strokeStyle = 'rgba(0,0,0,0.18)'; ctx.lineWidth = 26;
+      ctx.beginPath(); S.forEach(([x, y, z], i) => { const [ox, oy] = SH(z); i ? ctx.lineTo(x + ox, y + oy) : ctx.moveTo(x + ox, y + oy); }); ctx.stroke();
+      for (const c of rp.stands || []) { // stands: a strut from the track down to the bouncy post on the floor
+        ctx.strokeStyle = INK; ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(c.top[0], c.top[1]); ctx.lineTo(c.x, c.y); ctx.stroke();
+        ctx.strokeStyle = '#8a8070'; ctx.lineWidth = 3; ctx.stroke(); }
+      if (rp.funnel) { const [[a1x, a1y, b1x, b1y], [a2x, a2y, b2x, b2y]] = rp.funnel; // entrance lane: darker floor between the funnel walls, then the walls
+        ctx.fillStyle = 'rgba(0,0,0,0.28)'; ctx.beginPath(); ctx.moveTo(a1x, a1y); ctx.lineTo(b1x, b1y); ctx.lineTo(b2x, b2y); ctx.lineTo(a2x, a2y); ctx.closePath(); ctx.fill();
+        for (const [ax, ay, bx, by] of rp.funnel) { ctx.strokeStyle = INK; ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke(); ctx.strokeStyle = '#c8d4e0'; ctx.lineWidth = 4; ctx.stroke(); } }
+      path(); ctx.strokeStyle = INK; ctx.lineWidth = 34; ctx.stroke();
+      path(); ctx.strokeStyle = rp.flash > 0 ? '#fff4c0' : '#b4bfcc'; ctx.lineWidth = 28; ctx.stroke(); // one continuous base, then shading on top
+      path(); ctx.strokeStyle = rp.flash > 0 ? '#ffd86a' : rp.element === 'volt' ? '#4a6890' : '#6a7a90'; ctx.lineWidth = 20; ctx.stroke();
+      ctx.lineCap = 'butt';
+      for (let i = 1; i < S.length; i++) { const [ax, ay, az] = S[i - 1], [bx, by] = S[i], k = az / rp.h; // higher = lighter
+        ctx.strokeStyle = rp.flash > 0 ? '#fff4c0' : `rgb(${150 + 70 * k | 0},${160 + 70 * k | 0},${175 + 60 * k | 0})`; ctx.lineWidth = 28; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+        ctx.strokeStyle = rp.flash > 0 ? '#ffd86a' : rp.element === 'volt' ? `rgb(${60 + 40 * k | 0},${80 + 50 * k | 0},${120 + 60 * k | 0})` : `rgb(${80 + 50 * k | 0},${95 + 50 * k | 0},${115 + 50 * k | 0})`; ctx.lineWidth = 20; ctx.stroke(); }
+      ctx.lineCap = 'round';
+      if (rp.element === 'volt') for (let i = 0; i < S.length; i += 14) { const [x, y] = S[i], on = Math.sin(this.time * 9 + i) > 0.6; // storm rods along the rail
+        ctx.fillStyle = on ? '#bfe6ff' : '#4a6a90'; ctx.beginPath(); ctx.arc(x, y, on ? 3.5 : 2.5, 0, 7); ctx.fill(); }
+      for (const k of [-1, 1]) { // solid side rails so the ramp's shape stays readable
+        ctx.beginPath(); S.forEach(([x, y], i) => { const j = Math.min(i + 1, S.length - 1), h = Math.max(i - 1, 0), tx = S[j][0] - S[h][0], ty = S[j][1] - S[h][1], l = Math.hypot(tx, ty) || 1, px = x - ty / l * 14 * k, py = y + tx / l * 14 * k; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
+        ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.stroke(); ctx.strokeStyle = rp.flash > 0 ? '#ffd86a' : '#d8e4f0'; ctx.lineWidth = 2; ctx.stroke(); }
+      ctx.globalAlpha = 1;
+      path(); ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 2; ctx.setLineDash([6, 10]); ctx.stroke(); ctx.setLineDash([]);
+      const [x0, y0] = rp.pts[0], pulse = 0.5 + 0.5 * Math.sin(this.time * 6); // arrows at the mouth: shoot here
+      for (let k = 0; k < 3; k++) { const ax = x0 + rp.dx * (k * 14 - 6), ay = y0 + rp.dy * (k * 14 - 6), a = Math.atan2(rp.dy, rp.dx);
+        ctx.save(); ctx.translate(ax, ay); ctx.rotate(a); ctx.fillStyle = `rgba(255,${200 + 55 * pulse | 0},80,${0.45 + 0.4 * ((pulse + k / 3) % 1)})`;
+        ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(-4, -7); ctx.lineTo(-4, 7); ctx.closePath(); ctx.fill(); ctx.restore(); }
+      ctx.fillStyle = '#ffd86a'; ctx.font = 'bold 12px "Fredoka", system-ui'; ctx.textAlign = 'center'; ctx.fillText('RAMP', x0 + 4, y0 + 22);
+      ctx.restore();
+    }
     // hazards
     for (const h of this.hazards) {
       const hz = Z.hazard, erupt = hz === 'lava' && (h.phase % 4) > 3.2;
@@ -1484,6 +1529,9 @@ class PinTable {
         if (c.pop > 0) { ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(Math.atan2(c.hy, c.hx)); ctx.scale(1 - bounce * 0.6, 1 + bounce * 0.4); ctx.rotate(-Math.atan2(c.hy, c.hx)); ctx.translate(-c.x, -c.y); } // squashed along the hit, bulging across it
         { const rr = c.r * (1 + Math.max(0, bounce) * 0.5), fl = c.flash > 0; if (zk === 'desert') drawCactusBumper(ctx, c.x, c.y, rr, fl); else if (zk === 'lava') drawMagmaBumper(ctx, c.x, c.y, rr, fl, this.time); else if (BUMPERS[zk]) BUMPERS[zk](ctx, c.x, c.y, rr, fl, this.time); else drawMushroom(ctx, c.x, c.y, rr, fl); }
         if (c.pop > 0) ctx.restore();
+      } else if (c.kind === 'stand') { const fl = c.flash > 0; // ramp stand post: rubber ring on a metal post
+        ctx.beginPath(); ctx.arc(c.x, c.y, c.r + 1.5, 0, 7); ctx.fillStyle = fl ? '#fff4c0' : '#e8604a'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = INK; ctx.stroke();
+        ctx.beginPath(); ctx.arc(c.x, c.y, c.r * 0.45, 0, 7); ctx.fillStyle = fl ? '#ffd86a' : '#c8d0d8'; ctx.fill(); ctx.lineWidth = 1.5; ctx.stroke();
       } else { ctx.beginPath(); ctx.arc(c.x, c.y, c.r + 1, 0, 7); ctx.fillStyle = c.kind === 'rim' ? '#f80' : '#9a9488'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = INK; ctx.stroke(); }
     }
     for (const r of this.bumpRings) { const k = 1 - r.life / 0.32; ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.7 * (1 - k); ctx.strokeStyle = r.col; ctx.lineWidth = 4 * (1 - k) + 1; ctx.beginPath(); ctx.arc(r.x, r.y, r.r * (1.05 + k * 1.3), 0, 7); ctx.stroke(); ctx.restore(); }
@@ -1567,39 +1615,9 @@ class PinTable {
       ctx.beginPath(); ctx.ellipse(222, 812, 34, 16, 0, Math.PI, 0); ctx.lineTo(256, 830); ctx.lineTo(188, 830); ctx.closePath(); ctx.fill(); ctx.stroke();
       ctx.font = '18px "Fredoka", system-ui'; ctx.textBaseline = 'middle'; ctx.fillText(this.run.charIcon || '🙂', 222, 814); ctx.textBaseline = 'alphabetic';
       const r = this.run, w = 120; ctx.fillStyle = '#300'; ctx.fillRect(162, 833, w, 5); ctx.fillStyle = r.hp / r.maxHp < 0.3 ? '#f44' : '#4e6'; ctx.fillRect(162, 833, w * r.hp / r.maxHp, 5); }
-    // ramps: raised tracks, drawn over the table and under the balls
-    for (const rp of this.ramps || []) {
-      const path = () => { ctx.beginPath(); rp.pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); };
-      ctx.save(); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      // sample along the track so height (and the shadow that falls away from it) changes smoothly
-      const S = []; for (let d = 0; d <= rp.len; d += 8) { const q = this.rampPoint(rp, d); S.push([q.x, q.y, this.rampZ(rp, d)]); }
-      const SH = z => [z * 0.9, z * 1.25]; // shadow offset grows with height (light from the top-left)
-      ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 26;
-      ctx.beginPath(); S.forEach(([x, y, z], i) => { const [ox, oy] = SH(z); i ? ctx.lineTo(x + ox, y + oy) : ctx.moveTo(x + ox, y + oy); }); ctx.stroke();
-      for (let i = 6; i < S.length - 3; i += 9) { const [x, y, z] = S[i], [ox, oy] = SH(z); if (z < 8) continue; // support posts down to the floor
-        ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + ox, y + oy); ctx.stroke();
-        ctx.strokeStyle = '#8a8070'; ctx.lineWidth = 2.5; ctx.stroke(); }
-      path(); ctx.strokeStyle = INK; ctx.lineWidth = 34; ctx.stroke();
-      path(); ctx.strokeStyle = rp.flash > 0 ? '#fff4c0' : '#b4bfcc'; ctx.lineWidth = 28; ctx.stroke(); // one continuous base, then shading on top
-      path(); ctx.strokeStyle = rp.flash > 0 ? '#ffd86a' : rp.element === 'volt' ? '#4a6890' : '#6a7a90'; ctx.lineWidth = 20; ctx.stroke();
-      ctx.lineCap = 'butt';
-      for (let i = 1; i < S.length; i++) { const [ax, ay, az] = S[i - 1], [bx, by] = S[i], k = az / rp.h; // higher = lighter
-        ctx.strokeStyle = rp.flash > 0 ? '#fff4c0' : `rgb(${150 + 70 * k | 0},${160 + 70 * k | 0},${175 + 60 * k | 0})`; ctx.lineWidth = 28; ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
-        ctx.strokeStyle = rp.flash > 0 ? '#ffd86a' : rp.element === 'volt' ? `rgb(${60 + 40 * k | 0},${80 + 50 * k | 0},${120 + 60 * k | 0})` : `rgb(${80 + 50 * k | 0},${95 + 50 * k | 0},${115 + 50 * k | 0})`; ctx.lineWidth = 20; ctx.stroke(); }
-      ctx.lineCap = 'round';
-      if (rp.element === 'volt') for (let i = 0; i < S.length; i += 14) { const [x, y] = S[i], on = Math.sin(this.time * 9 + i) > 0.6; // storm rods along the rail
-        ctx.fillStyle = on ? '#bfe6ff' : '#4a6a90'; ctx.beginPath(); ctx.arc(x, y, on ? 3.5 : 2.5, 0, 7); ctx.fill(); }
-      path(); ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 2; ctx.setLineDash([6, 10]); ctx.stroke(); ctx.setLineDash([]);
-      const [x0, y0] = rp.pts[0], pulse = 0.5 + 0.5 * Math.sin(this.time * 6); // arrows at the mouth: shoot here
-      for (let k = 0; k < 3; k++) { const ax = x0 + rp.dx * (k * 14 - 6), ay = y0 + rp.dy * (k * 14 - 6), a = Math.atan2(rp.dy, rp.dx);
-        ctx.save(); ctx.translate(ax, ay); ctx.rotate(a); ctx.fillStyle = `rgba(255,${200 + 55 * pulse | 0},80,${0.45 + 0.4 * ((pulse + k / 3) % 1)})`;
-        ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(-4, -7); ctx.lineTo(-4, 7); ctx.closePath(); ctx.fill(); ctx.restore(); }
-      ctx.fillStyle = '#ffd86a'; ctx.font = 'bold 12px "Fredoka", system-ui'; ctx.textAlign = 'center'; ctx.fillText('RAMP', x0 + 4, y0 + 22);
-      ctx.restore();
-    }
     // balls
     for (const b of this.balls) if (b.z > 0) { ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.beginPath(); ctx.ellipse(b.x + b.z * 0.9, b.y + b.z * 1.25, BR * 0.9, BR * 0.7, 0, 0, 7); ctx.fill(); } // on a ramp: its shadow stays on the floor
-    for (const b of this.balls) U(b.x, b.y, ctx => {
+    const drawBall = b => U(b.x, b.y, ctx => {
       const zs = 1 + (b.z || 0) / 150; if (zs !== 1) { ctx.save(); ctx.translate(b.x, b.y); ctx.scale(zs, zs); ctx.translate(-b.x, -b.y); } // nearer the eye
       if (b.volt > 0) { const n = 5 + b.volt * 2, k = 1 + (b.voltPop > 0 ? b.voltPop * 2 : 0); ctx.strokeStyle = '#bfe6ff'; ctx.lineWidth = 1.6; // crackling coat
         ctx.fillStyle = 'rgba(120,190,255,0.3)'; ctx.beginPath(); ctx.arc(b.x, b.y, (BR + 7) * k, 0, 7); ctx.fill();
@@ -1614,6 +1632,9 @@ class PinTable {
       if (b.mud > 0 || b.mudHit > 0) drawMud(ctx, b, this.time);
       if (zs !== 1) ctx.restore();
     });
+    for (const b of this.balls) if (!b.ramp) drawBall(b); // floor balls go under the ramp...
+    for (const b of this.balls) if (b.ramp) drawBall(b); // ...and balls riding it go on top
+
     for (const p of this.mudAir) U(p.x, p.y, c => drawMudBit(c, p), 1);
     // Perfect Start targets
     { const sk = this.skill, ready = this.balls.some(b => b.inLane() && b.y > 740 && b.auto < 0), pulse = 0.5 + 0.5 * Math.sin(this.time * 8);
