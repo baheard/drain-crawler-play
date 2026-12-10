@@ -783,7 +783,7 @@ class PinTable {
       const tip = x.type === 'potion' ? tipFor.potion(this.run.potions[x.i]) : tipFor.gadget(this.run.gadget);
       return `<button class="pitem ${x.type}" data-t="${x.type}" data-i="${x.i ?? ''}" data-tip="${esc(tip)}"><span class="picon">${x.icon}</span><span class="pname">${x.name}</span><kbd>${key}</kbd></button>`;
     }).join('');
-    el.innerHTML = `<div class="pm-box"><div class="pm-head"><b>⏸ Paused</b><button class="pm-resume">▶ Resume <kbd>Space</kbd></button></div>
+    el.innerHTML = `<div class="pm-box"><div class="pm-head"><b>⏸ Paused</b><span>${feedbackBtn('fb-pause')} <button class="pm-resume">▶ Resume <kbd>Space</kbd></button></span></div>
       ${it.length ? `<div class="pm-items">${cards}</div>` : '<p class="pm-sub">No items left.</p>'}
       <div class="pm-toggles"><label><input type="checkbox" id="tg-dmg"${SETTINGS.dmgNums ? ' checked' : ''}> Damage numbers</label><label><input type="checkbox" id="tg-hp"${SETTINGS.hpBars ? ' checked' : ''}> Health bars</label></div>
       <details class="pm-keys-wrap"${this.showKeys ? ' open' : ''}><summary>Controls</summary><div class="pm-keys">

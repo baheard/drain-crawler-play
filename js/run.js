@@ -75,6 +75,15 @@ function enchantScreen(id, done) {
     <div class="card icard" data-s="R"><div class="icon">⟍</div><b>Right flipper</b><small>${cur('R')}</small></div></div>`);
   el.querySelectorAll('.card[data-s]').forEach(c => c.onclick = () => { RUN.paddles[c.dataset.s] = id; save(); done(); });
 }
+// Feedback goes to GitHub issues on the public play repo (tester needs a GitHub account).
+const GAME_VERSION = 'v0.14';
+function feedbackUrl() {
+  const r = typeof RUN !== 'undefined' && RUN ? RUN : null;
+  const ctx = r ? `Hero: ${CHARACTERS[r.char] ? CHARACTERS[r.char].name : r.char} · Act ${r.act} · HP ${r.hp}/${r.maxHp} · ${r.stats.balls} balls` : 'Title screen';
+  const body = `**What happened / what do you think?**\n\n\n\n---\n_${GAME_VERSION} · ${ctx}_`;
+  return 'https://github.com/baheard/drain-crawler-play/issues/new?title=' + encodeURIComponent('Feedback: ') + '&body=' + encodeURIComponent(body.replace(/\\n/g, '\n'));
+}
+const feedbackBtn = cls => `<a class="${cls}" href="#" onclick="window.open(feedbackUrl(), '_blank', 'noopener'); return false;" data-tip="Send feedback (opens a GitHub issue)">💬 Feedback</a>`;
 function topbar() {
   const r = RUN;
   const relics = r.relics.map(id => `<span class="relic r-${RELICS[id].rarity}" data-tip="${esc(tipFor.relic(id))}">${RELICS[id].icon}</span>`).join('');
@@ -83,7 +92,7 @@ function topbar() {
   return `<div class="topbar"><span class="who">${r.charIcon} ${CHARACTERS[r.char].name}</span>
     <span class="hp">❤ ${r.hp}/${r.maxHp}</span><span class="gold">◉ ${r.gold}</span><span>Act ${r.act}</span>
     <span>⚪ ${r.stats.balls} balls · Mult ×${+r.stats.mult.toFixed(2)}</span>
-    <span class="pots">${pots}${gd}</span>${paddleChips()}<span class="relics">${relics}</span></div>`;
+    <span class="pots">${pots}${gd}</span>${paddleChips()}<span class="relics">${relics}</span>${feedbackBtn('fb-top')}</div>`;
 }
 // Tooltips: hover any [data-tip] to see it; right-click (or long-press on touch) pins it until you click elsewhere.
 const esc = t => String(t).replace(/"/g, '&quot;');
@@ -140,7 +149,7 @@ function relicCard(id, extra = '') { const r = RELICS[id]; return `<div class="c
 function titleScreen() {
   RUN = null;
   let saved = null; try { saved = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { }
-  const el = screen(`<h1 class="logo">DRAIN<br>CRAWLER</h1><p class="sub">an epic saga of steel, sorcery, and flippers</p><p class="small lore">${LORE.title}</p>
+  const el = screen(`${feedbackBtn('fb-title')}<h1 class="logo">DRAIN<br>CRAWLER</h1><p class="sub">an epic saga of steel, sorcery, and flippers</p><p class="small lore">${LORE.title}</p>
     <button class="btn big" id="new">New Run</button>${saved ? '<button class="btn" id="cont">Continue Run</button>' : ''}
     <details class="how"><summary><b>How it works</b></summary> Journey across a branching map. Every battle is a pinball table (this is normal). Complete each battle's quest. Your health AND your pouch of balls carry across the whole run: run out of either and the saga ends.
     Enemies run onto the table, wind up, and fire at your pilot capsule — smash them with the ball. Drains hurt too.

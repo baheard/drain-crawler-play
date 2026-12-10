@@ -299,3 +299,11 @@ details.how summary { cursor: pointer; font-size: 18px; }
 .pname { font-family: var(--display); font-size: 13px; letter-spacing: .5px; line-height: 1.1; }
 .pitem kbd { position: absolute; top: -8px; right: -8px; }
 .pm-toggles { display: flex; gap: 14px; justify-content: center; font-size: 13px; margin: 6px 0 2px; } .pm-toggles input { accent-color: #8a2be2; }
+
+/* feedback link */
+.fb-top, .fb-title, .fb-pause { font-family: var(--display); letter-spacing: 1px; text-decoration: none; color: var(--ink); background: linear-gradient(#9af0ff, #4fb8e8); border: 2px solid var(--ink); border-radius: 10px; box-shadow: 0 3px 0 var(--ink); padding: 3px 9px; font-size: 13px; white-space: nowrap; }
+.fb-top { margin-left: auto; }
+.fb-title { position: absolute; top: 14px; right: 16px; font-size: 15px; }
+.fb-pause { font-size: 12px; padding: 4px 7px; margin-right: 4px; }
+.fb-top:active, .fb-title:active, .fb-pause:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--ink); }
+.screen { position: relative; }
