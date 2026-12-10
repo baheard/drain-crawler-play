@@ -677,11 +677,11 @@ class PinTable {
     if (!this.won || this.over || this.cashing > 0) return;
     const quick = this.quickWindow() > 0;
     this.quickUsed = quick;
-    if (quick) { this.banner('QUICK ESCAPE!'); this.finish(true); return; }
+    if (quick) { this.finish(true, true); return; }
     this.cashing = this.cashTotal = quick ? QUICK_ESCAPE_TIME : CASHOUT_TIME;
     this.banner(quick ? 'QUICK ESCAPE!' : CASHOUT_LABEL + '…');
   }
-  finish(cashed) {
+  finish(cashed, instant) {
     if (this.over) return; this.over = true; this.paused = false; this.renderPause();
     const win = this.won && this.run.hp > 0;
     const info = { win, dead: this.run.hp <= 0, score: this.score, target: this.target, unused: this.reserve + (this.balls.length > 0 ? 1 : 0), gold: this.goldEarned, kills: this.enemyKills, chapter: this.chapter, chapters: this.chapters.length, glory: 0, quick: this.quickUsed, perfects: this.skill ? this.skill.perfects : 0, peakMult: this.peakMult || 0, peakBalls: this.peakBalls || 0, notes: [] };
@@ -691,6 +691,7 @@ class PinTable {
       info.glory = Math.floor((this.score - this.wonScore) / (this.target / 10)); info.gold += info.glory;
       this.fire('onCashOut', info);
     }
+    if (instant) { this.stop(); this.onEnd(info); return; }
     this.banner(info.dead ? 'HERO FALLEN' : win ? (cashed ? 'CASHED OUT!' : 'TABLE CLEARED!') : 'OUT OF BALLS');
     setTimeout(() => { this.stop(); this.onEnd(info); }, 1400);
   }
@@ -746,6 +747,7 @@ class PinTable {
   }
   heal(n) { const r = this.run; const h = Math.min(r.maxHp - r.hp, n); r.hp += h; if (h > 0) this.float('+' + h + ' HP', 222, 760, '#6f6'); }
   hurt(n, why) {
+    if (this.cashing > 0) return; // departing: no more damage
     n = Math.max(1, Math.round(n * this.dmgTaken));
     this.run.hp -= n; this.shake = 0.35; this.pilotHit = 0.5;
     this.float('-' + n + ' HP' + (why ? ' ' + why : ''), 222, 770, '#f44');
@@ -894,7 +896,7 @@ class PinTable {
       const sp = Math.hypot(b.vx, b.vy);
       if (sp < 25 && !b.inLane() && b.y < 640 && !b.captured && !(b.frozen > 0)) { b.still += dt; if (b.still > 2.5) { b.vy = -400; b.vx = (Math.random() - 0.5) * 300; b.still = 0; } } else b.still = 0;
     }
-    if (this.won && !this.over && this.quickWindow() <= 0 && this.balls.some(b => !b.inLane())) {
+    if (this.won && !this.over && !(this.cashing > 0) && this.quickWindow() <= 0 && this.balls.some(b => !b.inLane())) {
       this.lingerT += dt * this.lingerRate;
       if (this.lingerT >= LINGER_DRAIN_EVERY) { this.lingerT = 0; this.hurt(1, 'LINGERING'); }
     }
