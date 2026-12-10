@@ -2,7 +2,7 @@
 const INK = '#14081f';
 // Damage: ball hits scale with impact speed. ~600 px/s = 1× (10 dmg), fast ~1100 ≈ 1.8×, slow ~250 ≈ 0.4×.
 const DMG_UNIT = 10, DMG_REF_SPEED = 600, DMG_MIN_F = 0.4, DMG_MAX_F = 2.5;
-let SETTINGS = { dmgNums: true, hpBars: true };
+let SETTINGS = { dmgNums: true, hpBars: true, gore: true };
 try { Object.assign(SETTINGS, JSON.parse(localStorage.getItem('drainCrawlerSettings') || '{}')); } catch (e) {}
 function saveSettings() { try { localStorage.setItem('drainCrawlerSettings', JSON.stringify(SETTINGS)); } catch (e) {} }
 // Cartoon monsters. Origin = enemy center; r = size. Legs swing while running, wind-up crouches and shakes.
@@ -70,12 +70,21 @@ function drawMonster(ctx, e, kind) {
   ctx.restore();
 }
 // Hurt-but-alive look: cracks, a bandage, a bruise. Shows at ≤50% HP (they also limp).
+function drawSplat(ctx, sp) {
+  const R = rng(Math.floor(sp.seed) + 1), a = Math.min(0.85, sp.life / 2);
+  ctx.save(); ctx.globalAlpha = a; ctx.fillStyle = '#8e0f1a';
+  ctx.beginPath(); ctx.ellipse(sp.x, sp.y, sp.r, sp.r * 0.6, 0, 0, 7); ctx.fill();
+  if (!sp.drop) for (let i = 0; i < 7; i++) { const an = R() * 6.3, d = sp.r * (0.9 + R() * 0.9); ctx.beginPath(); ctx.arc(sp.x + Math.cos(an) * d, sp.y + Math.sin(an) * d * 0.6, 1.5 + R() * sp.r * 0.25, 0, 7); ctx.fill(); }
+  ctx.fillStyle = 'rgba(255,120,120,0.35)'; ctx.beginPath(); ctx.ellipse(sp.x - sp.r * 0.3, sp.y - sp.r * 0.2, sp.r * 0.3, sp.r * 0.12, -0.3, 0, 7); ctx.fill();
+  ctx.restore();
+}
 function injuries(ctx, r, ox, oy) {
   ctx.save(); ctx.translate(ox * r, oy * r); ctx.strokeStyle = INK; ctx.lineWidth = 1.8;
   ctx.beginPath(); ctx.moveTo(-r * 0.45, r * 0.05); ctx.lineTo(-r * 0.25, r * 0.2); ctx.lineTo(-r * 0.35, r * 0.35); ctx.lineTo(-r * 0.15, r * 0.48); ctx.stroke();
   ctx.fillStyle = 'rgba(110,40,130,0.55)'; ctx.beginPath(); ctx.ellipse(r * 0.15, r * 0.3, r * 0.16, r * 0.11, 0.3, 0, 7); ctx.fill();
   ctx.save(); ctx.rotate(-0.5); ctx.fillStyle = '#fff6e6'; ctx.fillRect(-r * 0.2, -r * 0.62, r * 0.6, r * 0.16); ctx.lineWidth = 1.5; ctx.strokeRect(-r * 0.2, -r * 0.62, r * 0.6, r * 0.16);
-  ctx.fillStyle = '#e8413c'; ctx.beginPath(); ctx.arc(r * 0.1, -r * 0.54, r * 0.05, 0, 7); ctx.fill(); ctx.restore();
+  ctx.fillStyle = '#c8141f'; ctx.beginPath(); ctx.ellipse(r * 0.1, -r * 0.54, r * 0.11, r * 0.07, 0, 0, 7); ctx.fill(); ctx.restore();
+  if (SETTINGS.gore) { ctx.fillStyle = '#c8141f'; ctx.strokeStyle = INK; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(-r * 0.32, -r * 0.2); ctx.quadraticCurveTo(-r * 0.22, r * 0.05, -r * 0.3, r * 0.22); ctx.arc(-r * 0.27, r * 0.24, r * 0.06, 3.1, 0.3, true); ctx.quadraticCurveTo(-r * 0.18, r * 0.02, -r * 0.22, -r * 0.2); ctx.closePath(); ctx.fill(); ctx.stroke(); }
   ctx.restore();
 }
 function eye(ctx, x, y, s, mad) {
@@ -205,7 +214,7 @@ class PinTable {
     this.ballSaveTime = this.s.noSave ? 0 : this.s.ballSave; this.saveUntil = 0; this.saveArmed = false;
     this.magnet = false; this.siren = false; this.flipLen = 62; this.ptype = (this.run.paddleType) || null;
     if (this.ptype === 'long') { this.flipLen = 74; this.flipPower *= 0.85; } else if (this.ptype === 'gilded') this.flipLen = 55; this.hazardScale = 1; this.slickMud = false;
-    this.enemies = []; this.dmgFloats = []; this.slowHeavy = false; this.dmgMult = 1; this.shots = []; this.enemyRate = 1; this.enemyHp = 1; this.enemyT = 4 + 4 * Math.max(0, 1 - (node.floor || 0) / 12); this.enemyKills = 0;
+    this.enemies = []; this.dmgFloats = []; this.blood = []; this.splats = []; this.slowHeavy = false; this.dmgMult = 1; this.shots = []; this.enemyRate = 1; this.enemyHp = 1; this.enemyT = 4 + 4 * Math.max(0, 1 - (node.floor || 0) / 12); this.enemyKills = 0;
     this.reflect = false; this.dmgTaken = 1; this.drainHeals = 0; this.enemyDmg = 3 + (node.floor || 0) * 0.7;
     this.elem = { chain: 0, burn: false, poison: false, frost: false };
     this.abilityCd = 0; this.wind = 0;
@@ -399,10 +408,17 @@ class PinTable {
     if (this.slowHeavy) f = Math.max(f, DMG_MAX_F + DMG_MIN_F - f); // Millstone: slow hits land as hard as fast ones
     return Math.max(1, Math.round(DMG_UNIT * this.s.damage * f * this.dmgMult));
   }
+  spurt(x, y, n, ball) {
+    const bx = ball ? ball.vx : 0, by = ball ? ball.vy : 0, bs = Math.hypot(bx, by) || 1;
+    for (let i = 0; i < n; i++) { const a = Math.random() * 6.3, sp = 60 + Math.random() * 180;
+      this.blood.push({ x, y, vx: Math.cos(a) * sp + bx / bs * 120, vy: Math.sin(a) * sp - 120 + by / bs * 60, life: 0.35 + Math.random() * 0.35, s: 1.8 + Math.random() * 2.6 }); }
+    if (this.blood.length > 220) this.blood.splice(0, this.blood.length - 220);
+  }
   damageEnemy(e, dmg, ball, source) {
     if (e.dead) return;
     if (source !== 'ball') dmg = Math.round(dmg * DMG_UNIT * this.dmgMult);
     e.hp -= dmg; e.flash = 0.15;
+    if (SETTINGS.gore) this.spurt(e.x, e.y, Math.min(14, 3 + dmg / 3), ball);
     if (SETTINGS.dmgNums) { const big = dmg >= e.maxHp || dmg >= DMG_UNIT * 1.6, weak = source === 'ball' && dmg < DMG_UNIT * 0.7;
       this.dmgFloats.push({ text: String(dmg), x: e.x + (Math.random() - 0.5) * 14, y: e.y - e.r - 6, life: 0.9, col: weak ? '#c9c2d8' : big ? '#ff5a3c' : '#ffd84a', size: weak ? 15 : big ? 26 : 19 }); }
     if (source === 'ball') {
@@ -417,6 +433,7 @@ class PinTable {
     }
     if (e.hp <= 0) {
       e.dead = true; this.enemyKills++;
+      if (SETTINGS.gore) { this.spurt(e.x, e.y, 22, ball); this.splats.push({ x: e.x, y: e.y + e.r * 0.4, r: e.r * 1.1, life: 7, seed: Math.random() * 1000 }); if (this.splats.length > 14) this.splats.shift(); }
       this.hit('enemy', this.s.enemy, e.x, e.y, ball);
       this.float('DEFEATED', e.x, e.y - 22, '#f66');
     } else this.award('enemy', this.s.enemy * 0.2, e.x, e.y, ball);
@@ -505,6 +522,11 @@ class PinTable {
     if (this.Z.hazard === 'wind') this.wind = Math.sin(this.time * 0.6) * 260 * this.hazardScale;
     for (const f of this.floats) { f.life -= rdt; f.y -= 40 * rdt; }
     this.floats = this.floats.filter(f => f.life > 0);
+    for (const d of this.blood) { d.vy += 900 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.life -= dt;
+      if (d.life <= 0 && SETTINGS.gore && Math.random() < 0.25 && this.splats.length < 40) this.splats.push({ x: d.x, y: d.y, r: 2 + Math.random() * 3, life: 5, seed: Math.random() * 1000, drop: true }); }
+    this.blood = this.blood.filter(d => d.life > 0);
+    for (const sp of this.splats) sp.life -= dt; this.splats = this.splats.filter(sp => sp.life > 0);
+    for (const e of this.enemies) if (SETTINGS.gore && e.hp <= e.maxHp / 2 && !e.dead) { e.drip = (e.drip || 0) - dt; if (e.drip <= 0) { e.drip = 0.35 + Math.random() * 0.3; this.blood.push({ x: e.x + (Math.random() - 0.5) * e.r, y: e.y + e.r * 0.3, vx: 0, vy: 20, life: 0.35, s: 2 }); } }
     for (const f of this.dmgFloats) { f.life -= dt; f.y -= 40 * dt; } this.dmgFloats = this.dmgFloats.filter(f => f.life > 0);
     if (this.banners.length) { this.banners[0].life -= rdt; if (this.banners[0].life <= 0) this.banners.shift(); }
     for (const z of this.zaps) z.life -= rdt; this.zaps = this.zaps.filter(z => z.life > 0);
@@ -785,7 +807,7 @@ class PinTable {
     }).join('');
     el.innerHTML = `<div class="pm-box"><div class="pm-head"><b>⏸ Paused</b><span>${feedbackBtn('fb-pause')} <button class="pm-resume">▶ Resume <kbd>Space</kbd></button></span></div>
       ${it.length ? `<div class="pm-items">${cards}</div>` : '<p class="pm-sub">No items left.</p>'}
-      <div class="pm-toggles"><label><input type="checkbox" id="tg-dmg"${SETTINGS.dmgNums ? ' checked' : ''}> Damage numbers</label><label><input type="checkbox" id="tg-hp"${SETTINGS.hpBars ? ' checked' : ''}> Health bars</label></div>
+      <div class="pm-toggles"><label><input type="checkbox" id="tg-dmg"${SETTINGS.dmgNums ? ' checked' : ''}> Damage numbers</label><label><input type="checkbox" id="tg-hp"${SETTINGS.hpBars ? ' checked' : ''}> Health bars</label><label><input type="checkbox" id="tg-gore"${SETTINGS.gore ? ' checked' : ''}> Blood</label></div>
       <details class="pm-keys-wrap"${this.showKeys ? ' open' : ''}><summary>Controls</summary><div class="pm-keys">
         <div><kbd>Z</kbd><kbd>←</kbd> Left flipper</div><div><kbd>/</kbd><kbd>→</kbd> Right flipper</div>
         <div><kbd>Space</kbd><kbd>↓</kbd> Launch (hold)</div><div><kbd>X</kbd><kbd>↑</kbd> Shake</div>
@@ -794,6 +816,7 @@ class PinTable {
         <div><kbd>Space</kbd><kbd>P</kbd><kbd>Esc</kbd> Pause</div>
       </div></details></div>`;
     el.querySelector('#tg-dmg').onchange = ev => { SETTINGS.dmgNums = ev.target.checked; saveSettings(); };
+    el.querySelector('#tg-gore').onchange = ev => { SETTINGS.gore = ev.target.checked; saveSettings(); };
     el.querySelector('#tg-hp').onchange = ev => { SETTINGS.hpBars = ev.target.checked; saveSettings(); };
     el.querySelector('details').ontoggle = ev => { this.showKeys = ev.target.open; };
     el.querySelector('.pm-resume').onclick = () => this.togglePause();
@@ -829,6 +852,7 @@ class PinTable {
     this.mu = e => { const a = mouseAct[e.button]; if (a) this.press(a, false); };
     this.cm = e => { if (!onUi(e)) e.preventDefault(); };
     window.addEventListener('mousedown', this.md); window.addEventListener('mouseup', this.mu); window.addEventListener('contextmenu', this.cm);
+    canvas.addEventListener('touchstart', e => e.preventDefault(), { passive: false }); // no fake mouse clicks, no double-tap zoom
     canvas.addEventListener('pointerdown', e => {
       if (e.pointerType === 'mouse') return; // handled above
       e.preventDefault(); const [x, y] = toLogical(e);
@@ -937,6 +961,8 @@ class PinTable {
       ctx.fillStyle = '#fff6c0'; ctx.beginPath(); ctx.arc(-1.5, -1.5, 1.5, 0, 7); ctx.fill();
       ctx.restore();
     }
+    // blood on the forest floor (under the monsters)
+    for (const sp of this.splats) drawSplat(ctx, sp);
     // enemies & shots
     ctx.textBaseline = 'middle';
     for (const e of this.enemies) {
@@ -1002,6 +1028,7 @@ class PinTable {
       ctx.textBaseline = 'alphabetic'; }
     ctx.font = '17px "Luckiest Guy", "Fredoka", system-ui'; ctx.lineJoin = 'round';
     for (const f of this.floats) { ctx.globalAlpha = Math.min(1, f.life * 2); ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.strokeText(f.text, f.x, f.y); ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y); }
+    for (const d of this.blood) { ctx.fillStyle = '#b3121f'; ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(d.x, d.y, d.s, 0, 7); ctx.fill(); ctx.stroke(); }
     for (const f of this.dmgFloats) { ctx.globalAlpha = Math.min(1, f.life * 2.5); ctx.font = f.size + 'px "Luckiest Guy", "Fredoka", system-ui'; ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.strokeText(f.text, f.x, f.y); ctx.fillStyle = f.col; ctx.fillText(f.text, f.x, f.y); }
     ctx.globalAlpha = 1;
     if (this.banners.length) {
