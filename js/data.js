@@ -162,8 +162,13 @@ const ZONES = {
   lava: { name: 'Magma Forge', color: '#f73', accent: '#fd3', bg: ['#2a0a05', '#0a0201'], enemy: { name: 'Fire Imp', icon: '👹', kind: 'imp' }, hazard: 'lava', desc: 'Lava vents erupt and fling the ball around.' },
   desert: { name: 'Sunscorch Dunes', color: '#ec7', accent: '#f83', bg: ['#2a1d0a', '#0a0702'], enemy: { name: 'Sand Scorpion', icon: '🦂', kind: 'scorpion' }, hazard: 'sand', desc: 'Sand traps bog the ball down. Scorpions shoot fast.' },
   court: { name: 'Neon Court', color: '#fa3', accent: '#3af', bg: ['#1f1206', '#070402'], enemy: { name: 'Troll Guard', icon: '🧌', kind: 'troll' }, hazard: 'wind', desc: 'Sink the hoop for 3-pointers. Crosswinds blow.' },
+  jungle: { name: 'Vinewild Jungle', color: '#3d8', accent: '#f6a', bg: ['#0c2414', '#020a04'], enemy: { name: 'Lizardfolk', icon: '🦎', kind: 'lizard' }, hazard: 'thicket', desc: 'Tangled thickets snag the ball and slow it down.' },
+  village: { name: 'Castle Village', color: '#da8', accent: '#6cf', bg: ['#241a12', '#0a0604'], enemy: { name: 'Bandit', icon: '🥷', kind: 'bandit' }, hazard: null, desc: 'Cobbled streets under the castle walls. Bandits lurk.' },
+  mountain: { name: 'Thunderpeak Crags', color: '#acd', accent: '#fc5', bg: ['#1a1e26', '#06070a'], enemy: { name: 'Rock Golem', icon: '🗿', kind: 'golem' }, hazard: 'wind', desc: 'High passes. Mountain gusts push the ball sideways.' },
+  snow: { name: 'Frostfang Tundra', color: '#9df', accent: '#fff', bg: ['#16202e', '#05080e'], enemy: { name: 'Yeti', icon: '❄', kind: 'yeti' }, hazard: 'ice', desc: 'Ice sheets: the ball skates faster across them.' },
+  ruins: { name: 'Ancient Ruins', color: '#cb8', accent: '#5fd', bg: ['#1e1c14', '#080704'], enemy: { name: 'Skeleton', icon: '💀', kind: 'skeleton' }, hazard: 'sand', desc: 'Crumbling halls half-buried in drifting sand.' },
 };
-const ACT_ZONES = [['arcade', 'swamp'], ['lava', 'desert', 'court'], ['swamp', 'lava', 'desert', 'court']];
+const ACT_ZONES = [['arcade', 'swamp', 'jungle', 'village'], ['lava', 'desert', 'court', 'mountain', 'ruins'], ['snow', 'mountain', 'ruins', 'lava', 'desert', 'swamp', 'court']];
 
 // Table layouts. Playfield x 20..425, y 60..540 is free for layout content.
 const LAYOUTS = {
@@ -174,7 +179,7 @@ const LAYOUTS = {
   hoops: { name: 'Hoop Dreams', hoop: [222, 165], bumpers: [[120, 300, 20], [325, 300, 20], [222, 360, 18]], lanes: [100, 345], standups: [[[30, 380], [30, 450]], [[415, 380], [415, 450]]], hazards: [[222, 470, 45]] },
   arena: { name: 'Boss Arena', saucers: [[222, 260]], bumpers: [0, 1, 2, 3, 4, 5].map(i => [222 + 92 * Math.cos(i * Math.PI / 3 + Math.PI / 6), 260 + 92 * Math.sin(i * Math.PI / 3 + Math.PI / 6), 17]), drops: [{ a: [34, 250], b: [44, 350], n: 3 }, { a: [411, 250], b: [401, 350], n: 3 }], lanes: [172, 222, 272], hazards: [[222, 440, 45]] },
 };
-const ZONE_LAYOUTS = { arcade: ['classic', 'gauntlet', 'vault', 'orbit'], swamp: ['classic', 'vault', 'orbit', 'gauntlet'], lava: ['gauntlet', 'vault', 'classic', 'orbit'], desert: ['classic', 'gauntlet', 'vault', 'orbit'], court: ['hoops', 'hoops', 'gauntlet', 'classic'] };
+const ZONE_LAYOUTS = { jungle: ['classic', 'vault', 'orbit', 'gauntlet'], village: ['classic', 'gauntlet', 'vault', 'orbit'], mountain: ['gauntlet', 'orbit', 'classic', 'vault'], snow: ['classic', 'vault', 'orbit', 'gauntlet'], ruins: ['vault', 'gauntlet', 'classic', 'orbit'], arcade: ['classic', 'gauntlet', 'vault', 'orbit'], swamp: ['classic', 'vault', 'orbit', 'gauntlet'], lava: ['gauntlet', 'vault', 'classic', 'orbit'], desert: ['classic', 'gauntlet', 'vault', 'orbit'], court: ['hoops', 'hoops', 'gauntlet', 'classic'] };
 
 const MODS = {
   heavy: { name: 'Heavy Gravity', desc: 'The ball falls 30% faster.', apply: g => { g.gravity *= 1.3; } },
