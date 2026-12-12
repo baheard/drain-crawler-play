@@ -94,10 +94,11 @@ addEventListener('keydown', e => {
   if (e.code === 'PageUp') { e.preventDefault(); labLevel(1); } else if (e.code === 'PageDown') { e.preventDefault(); labLevel(-1); } else if (e.code === 'KeyO') labDoor();
 });
 
-// The lab is five tabs in a header, so you can jump between them at any time:
+// The lab is six tabs in a header, so you can jump between them at any time:
 //   Features - every feature with its state, an on/off switch, and an (i) that shows more.
 //   Play     - tables (click a land to launch), the hero, act, battle type and monsters.
 //   Rate     - play a batch of new tables, answer quick questions, compare them (js/rate.js).
+//   Co-op    - two players, a table each, sharing health, balls and the quest (js/coop.js).
 //   Sounds   - hear and tune every sound, and what plays it (js/soundlab.js).
 //   Kit      - give yourself relics, potions, abilities, paddles, enchantments, upgrades.
 // A sticky strip under the header always shows the hero, the features on, the last table played and a Play again button.
@@ -122,7 +123,7 @@ function kitSelect() {
     ${LAB_KITS.length ? `<optgroup label="Custom kits">${LAB_KITS.map(k => `<option value="c:${esc2(k.name)}"${LAB.kit === 'c:' + k.name ? ' selected' : ''}>${CHARACTERS[k.hero] ? CHARACTERS[k.hero].icon : ''} ${esc2(k.name)}</option>`).join('')}</optgroup>` : ''}</select></label>`;
 }
 
-const LAB_TABS = [['play', '🕹 Play'], ['rate', '⭐ Rate'], ['kit', '🎒 Kit'], ['features', '🧩 Features'], ['sounds', '🔊 Sounds']];
+const LAB_TABS = [['play', '🕹 Play'], ['rate', '⭐ Rate'], ['kit', '🎒 Kit'], ['features', '🧩 Features'], ['coop', '🤝 Co-op'], ['sounds', '🔊 Sounds']];
 
 function labScreen() {
   if (!RUN || !RUN.lab) kitLoad(LAB.kit);
@@ -145,6 +146,8 @@ function labScreen() {
         <div class="lab-more" id="more-${k}" hidden><p class="small">${esc2(f.desc)}</p><p class="small">${esc2(f.more || '')}</p><p class="small"><code>feat('${k}')</code> · tome: features.md → ${esc2(f.name)}</p></div></div>`).join('') : '<p class="small lab-none">None right now.</p>'}</div>`; }).join('')}`;
   } else if (tab === 'rate') {
     body = '<div id="lab-rate"></div>'; // filled by rateLab() below (js/rate.js)
+  } else if (tab === 'coop') {
+    body = '<div id="lab-coop"></div>'; // filled by coopLab() below (js/coop.js)
   } else if (tab === 'sounds') {
     body = '<div id="lab-sounds"></div>'; // filled by soundLab() below
   } else if (tab === 'play') {
@@ -200,7 +203,8 @@ function labScreen() {
     .lab-head { position: sticky; top: 0; z-index: 4; background: #1a1026; margin: 0 calc(50% - 50vw); padding: 6px calc(50vw - 50%) 6px; box-shadow: 0 4px 10px rgba(0,0,0,.5); border-bottom: 3px solid var(--ink); }
     .lab-title { display: flex; align-items: center; gap: 10px; } .lab-title h2 { margin: 0; flex: 1; }
     .lab-tabs { display: flex; gap: 4px; margin-top: 6px; }
-    .lab-tabs button { font: inherit; font-weight: 700; font-size: 15px; padding: 6px 14px; border: 3px solid var(--ink); border-bottom: 0; border-radius: 10px 10px 0 0; background: #3a2a4a; color: #ccc; cursor: pointer; }
+    .lab-tabs button { font: inherit; font-weight: 700; font-size: 15px; padding: 6px 14px; border: 3px solid var(--ink); border-bottom: 0; border-radius: 10px 10px 0 0; background: #3a2a4a; color: #ccc; cursor: pointer; white-space: nowrap; }
+    @media (max-width: 640px) { .lab-tabs { display: grid; grid-template-columns: repeat(3, 1fr); } .lab-tabs button { padding: 5px 4px; font-size: 14px; border: 2px solid var(--ink); border-radius: 8px; } }
     .lab-tabs button.on { background: #7a4ad0; color: #fff; }
     .lab-now { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; padding: 6px 0 0; opacity: .95; }
     .lab-now .chip { padding: 1px 6px; border-radius: 6px; background: rgba(255,255,255,.1); }
@@ -246,7 +250,7 @@ function labScreen() {
     <div class="lab-head">
       <div class="lab-title"><h2>🧪 Test Lab</h2><button class="btn" id="lab-back">${LAB.stash ? '← Back to my run' : '← Title'}</button></div>
       <div class="lab-tabs">${LAB_TABS.map(([k, n]) => `<button data-tab="${k}"${tab === k ? ' class="on"' : ''}>${n}</button>`).join('')}</div>
-      <div class="lab-now"><span class="chip">${kit}</span><span class="chip" title="${esc2(on.map(([, f]) => f.name).join(', '))}">Features: ${on.map(([, f]) => `<span data-tip="${esc2(f.name + ': ' + f.desc)}">${f.icon}</span>`).join(' ') || 'none'}</span><span class="grow"></span>${last && tab !== 'rate' ? `<button class="btn" id="lab-again">▶ Play: ${esc2(last)}</button>` : ''}</div>
+      <div class="lab-now"><span class="chip">${kit}</span><span class="chip" title="${esc2(on.map(([, f]) => f.name).join(', '))}">Features: ${on.map(([, f]) => `<span data-tip="${esc2(f.name + ': ' + f.desc)}">${f.icon}</span>`).join(' ') || 'none'}</span><span class="grow"></span>${last && tab !== 'rate' && tab !== 'coop' ? `<button class="btn" id="lab-again">▶ Play: ${esc2(last)}</button>` : ''}</div>
     </div>
     ${body}
     <p class="small" style="opacity:.6;margin-top:20px">Lab runs are never saved and earn no achievements; finishing or quitting a battle comes back here.</p>
@@ -256,6 +260,7 @@ function labScreen() {
   $$('.lab-tabs button').forEach(b => b.onclick = () => { LAB.tab = b.dataset.tab; LAB.q = ''; labScreen(); window.scrollTo(0, 0); });
   $('#lab-back').onclick = labBack;
   if ($('#lab-rate')) rateLab($('#lab-rate'));
+  if ($('#lab-coop')) coopLab($('#lab-coop'));
   if ($('#lab-sounds')) soundLab($('#lab-sounds'));
   if ($('#lab-again')) $('#lab-again').onclick = () => { LAB.last = { ...LAB.pick }; labBattle(LAB.pick.z, LAB.pick.l); };
   $$('[data-feat]').forEach(c => c.onchange = () => { setFeat(c.dataset.feat, c.checked); labScreen(); });

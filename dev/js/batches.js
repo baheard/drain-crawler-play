@@ -2,9 +2,7 @@
 // ===== Rating batches: tables made for the owner to rate in the lab's Rate tab (js/rate.js). =====
 // Each batch is pairs of tables. The two tables of a pair share everything except the one thing the pair asks about,
 // so a preference says something. Loaded right after data.js; a table edited in editor.html still wins over the one here.
-// `guess` is Claude's prediction, written before anyone rated, and shown only once the batch is finished.
-//   again: 2 yes, 1 maybe, 0 no. difficulty / speed / space: -2 (too easy, slow, empty) .. 0 just right .. 2 (too hard, frantic, crowded). control / looks: 1 (bad) .. 5 (great).
-// `ramps` names each ramp in the order it appears in the layout, so the game can say which shot was never made.
+// `guess` is Claude's prediction of the score (1 to 10), written before anyone rated. `guess` and `pairs` are for Claude only: the tab never shows them.
 const BATCH_TABLES = {
   // Pair 1: is the middle better open or busy? Same hallway, same right side, same number of parts.
   b1_meadow: { name: 'Wolf Meadow', extend: 60, low: 45, lanes: [172, 222, 272], bumpers: [[318, 190, 18], [368, 205, 18], [338, 248, 18]],
@@ -30,17 +28,6 @@ const BATCH_TABLES = {
     saucers: [[48, 508, 203, -420], [397, 508, -203, -420], [222, 305, -75, 200]], drops: [{ a: [180, 356], b: [264, 356], n: 3 }], hazards: [[222, 480, 45]] },
 };
 const BATCHES = [{ id: 'b1', name: 'Batch 1', zone: 'arcade',
-  tables: {
-    b1_meadow: { ramps: ['the hallway on the left'], ask: [['Was there enough to do with the middle left open?', ['Yes', 'Almost', 'No, it felt empty']], ['Were the bumpers in the top right worth aiming for?', ['Yes', 'Not really', 'Never noticed them']]], guess: { again: 2, difficulty: 0, speed: 0, space: -1, control: 4, looks: 4 } },
-    b1_stones: { ramps: ['the hallway on the left'], ask: [['The bumpers in the middle: fun, or in the way?', ['Fun', 'A bit of both', 'In the way']], ['Could you still get at the monsters?', ['Easily', 'Sometimes', 'Hardly']]], guess: { again: 1, difficulty: 1, speed: 1, space: 1, control: 2, looks: 2 } },
-    b1_stair: { ramps: ['the big ramp'], ask: [['Was the big ramp worth shooting for?', ['Yes', 'Sometimes', 'No']], ['How did the ball coming back down on the right feel?', ['Good, ready to shoot', 'Fine', 'Awkward', 'Never saw it']]], guess: { again: 1, difficulty: 1, speed: 0, space: 0, control: 3, looks: 3 } },
-    b1_hollows: { ramps: ['the left hallway', 'the right hallway'], saucers: ['the hole at the top'], ask: [['The two hallways: different shots, or the same one twice?', ['Different', 'A bit the same', 'Same one twice']], ['Did you ever aim for the hole at the top?', ['Yes', 'No', 'Never noticed it']]], guess: { again: 2, difficulty: 0, speed: 0, space: 0, control: 4, looks: 4 } },
-    b1_river: { ramps: ['the wire loop'], ask: [['Did you try to make the loop again and again?', ['Yes, loved it', 'A few times', 'No']], ['Did you notice the spinners on both sides?', ['Yes, aimed for them', 'Saw them', 'No']]], guess: { again: 2, difficulty: 1, speed: 1, space: 0, control: 3, looks: 3 } },
-    b1_camp: { ramps: [], saucers: ['the pocket on the left', 'the pocket on the right', 'the hole behind the yellow targets'], ask: [['When the ball stopped in a hole, how did it feel?', ['A good rest', 'Fine', 'Broke the fun', 'It never stopped']], ['Did you notice the hole behind the yellow targets?', ['Yes, aimed for it', 'Saw it', 'No']]], guess: { again: 1, difficulty: 0, speed: -1, space: 0, control: 3, looks: 2 } },
-  },
-  pairs: [
-    { a: 'b1_meadow', b: 'b1_stones', q: 'Open middle or busy middle?', ifA: 'Keep the middle of the table open.', ifB: 'Put bumpers and targets in the middle.' },
-    { a: 'b1_stair', b: 'b1_hollows', q: 'One big raised ramp, or two hallways on the floor?', ifA: 'Build the table around one big raised ramp.', ifB: 'Two floor hallways beat one big raised ramp.' },
-    { a: 'b1_river', b: 'b1_camp', q: 'A ball that keeps moving, or one that stops and lets you aim?', ifA: 'Keep the ball flowing: loops and spinners.', ifB: 'Give the ball places to stop, so there is time to aim.' },
-  ] }];
+  tables: { b1_meadow: { guess: 8 }, b1_stones: { guess: 5 }, b1_stair: { guess: 6 }, b1_hollows: { guess: 8 }, b1_river: { guess: 8 }, b1_camp: { guess: 5 } },
+  pairs: [['b1_meadow', 'b1_stones', 'open middle or busy middle'], ['b1_stair', 'b1_hollows', 'one big raised ramp or two floor hallways'], ['b1_river', 'b1_camp', 'ball keeps moving, or stops and lets you aim']] }];
 for (const k in BATCH_TABLES) { LAYOUTS_ORIG[k] = JSON.parse(JSON.stringify(BATCH_TABLES[k])); if (!LAYOUTS[k]) LAYOUTS[k] = BATCH_TABLES[k]; }
