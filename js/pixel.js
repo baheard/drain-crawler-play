@@ -211,7 +211,8 @@
     if (f.stunT > g.time) { const n = 9; for (let k = 0; k <= n; k++) { const x = Math.round(a.x + (b.x - a.x) * k / n), y = Math.round(a.y - h + (b.y - a.y) * k / n); if ((k + Math.floor(g.time * 12)) % 3) dot(x, y - 1 + ((k * 7 + Math.floor(g.time * 20)) % 3), '#d8a0ff'); } } // hexed: purple crackle along it
   }
   const KIND = { goblin: ['#2e5a24', '#5a9a3a', '#a8d860'], toad: ['#3a4a1a', '#7a8a2a', '#c8c860'], imp: ['#5a1020', '#b02a30', '#f07050'],
-    scorpion: ['#5a3010', '#b06a20', '#f0b040'], troll: ['#2a3448', '#5a6a88', '#a0b0c8'] };
+    scorpion: ['#5a3010', '#b06a20', '#f0b040'], troll: ['#2a3448', '#5a6a88', '#a0b0c8'], lizard: ['#1e5a4a', '#3cb8a0', '#a8f0d0'], bandit: ['#1e1824', '#4a3a52', '#7a6a8a'],
+    skeleton: ['#8a8270', '#d8d0bc', '#fff8e8'], golem: ['#4a4438', '#8a8070', '#b8b0a0'], yeti: ['#7a90a8', '#dce8f4', '#ffffff'] };
   const WITCH = { shrink: { robe: ['#1e1434', '#3a2a5a', '#5a4488'], hat: '#4a3a7a', band: '#7dff6a', skin: ['#4f8a3a', '#8fce6a'], glow: ['#1f9a2a', '#7dff6a', '#eaffd8'], hair: '#cfc6e0' },
     wither: { robe: ['#380a12', '#6a1420', '#9a2a34'], hat: '#5a1420', band: '#e8c24a', skin: ['#a89c84', '#e8e0cc'], glow: ['#7a8a1a', '#d8f05a', '#fcffd8'], hair: '#f4f0e6' } };
   function witch(p, e, t) { // a floating crone: bell robe with a rippling hem, hooked nose, pointed hat with a flopping tip, glowing wand
@@ -287,12 +288,63 @@
     const wind = e.state === 'aim' && e.windup ? Math.max(0, Math.min(1, 1 - e.aim / e.windup)) : 0, step = e.state === 'run' ? (Math.floor(t * 8) & 1) : 0;
     const jit = wind > 0.7 ? ((Math.floor(t * 30) & 1) ? 1 : -1) : 0, fx = e.dir < 0 ? -1 : 1, xx = x0 + jit, y = feet - s - 2 - (step ? 1 : 0) + Math.round(wind * 2);
     const fl = e.flash > 0, frz = e.frozen > 0, body = fl ? ['#fff', '#fff', '#fff'] : frz ? ['#2a4a7a', '#6aa8e0', '#d0f0ff'] : C;
-    oval(x0, feet, s, Math.max(1, s / 3 | 0), 'rgba(0,0,0,.45)');
-    R(xx - s + 1 + (step ? 1 : 0), y + s - 2, 2, feet - (y + s - 2), P.ink); R(xx + s - 3 - (step ? 1 : 0), y + s - 2, 2, feet - (y + s - 2), P.ink);
-    disc(xx, y, s, P.ink); disc(xx, y, s - 1, body[1]); disc(xx - fx, y - 1, Math.max(1, s - 3), body[2]); R(xx - s + 1, y + s - 3, s * 2 - 2, 1, body[0]);
-    if (kind === 'goblin' || kind === 'imp') { R(xx - s - 1, y - 2, 2, 2, body[1]); R(xx + s, y - 2, 2, 2, body[1]); dot(xx - s - 2, y - 3, P.ink); dot(xx + s + 1, y - 3, P.ink); }
-    if (kind === 'imp') { dot(xx - 2, y - s, P.bone); dot(xx + 2, y - s, P.bone); }
-    const eye = wind > 0.3 ? '#ff2020' : '#fff8d0'; R(xx + fx - 1, y - 2, 2, 2, eye); R(xx + fx * 3, y - 2, 2, 2, eye);
+    oval(x0, feet, s + (kind === 'toad' || kind === 'scorpion' || kind === 'lizard' ? 2 : 0), Math.max(1, s / 3 | 0), 'rgba(0,0,0,.45)');
+    // Every kind its own silhouette (the owner, 2026-12-12: "a lot more variety", less green blob). body = [dark, mid, light]; W() keeps extra colours white on a hit flash.
+    const W = c => fl ? '#fff' : frz ? '#9fd0f0' : c, eye = wind > 0.3 ? '#ff2020' : '#fff8d0', legs = (lx, rx, top) => { R(xx + lx + (step ? 1 : 0), top, 2, feet - top, P.ink); R(xx + rx - (step ? 1 : 0), top, 2, feet - top, P.ink); };
+    const eyes = (ex, ey, c = eye, gap = 3) => { R(ex, ey, 2, 2, c); R(ex + fx * gap, ey, 2, 2, c); };
+    if (kind === 'toad') { // wide and low, bulging eyes on top, a big mouth
+      const rx = s + 2, ry = Math.max(3, s - 2), cy = feet - ry - 1 - (step ? 1 : 0); R(xx - rx, feet - 1, 3, 1, P.ink); R(xx + rx - 2, feet - 1, 3, 1, P.ink);
+      oval(xx, cy, rx + 1, ry + 1, P.ink); oval(xx, cy, rx, ry, body[1]); oval(xx - fx, cy - 1, Math.max(1, rx - 3), Math.max(1, ry - 2), body[2]); R(xx - rx + 2, cy + ry - 1, rx * 2 - 3, 1, body[0]);
+      for (const ox of [-3, 3]) { disc(xx + ox + fx, cy - ry, 2, P.ink); disc(xx + ox + fx, cy - ry, 1, body[2]); dot(xx + ox + fx * 2, cy - ry, wind > 0.3 ? '#ff2020' : P.ink); }
+      R(xx + fx * 2 - (fx < 0 ? rx - 2 : 0), cy + 1, rx - 1, 1, body[0]); if (wind > 0.5) R(xx + fx * (rx - 1), cy, 2, 2, '#ff7a9a'); // the tongue comes out as it winds up
+    } else if (kind === 'scorpion') { // low body on six legs, pincers in front, the tail curled up over the back with a stinger
+      const cy = feet - 3 - (step ? 1 : 0), rx = s + 1; for (let k = -1; k <= 1; k++) { line(xx + k * 3, cy, xx + k * 3 - 3, feet, P.ink); line(xx + k * 3, cy, xx + k * 3 + 3, feet, P.ink); }
+      oval(xx, cy, rx + 1, 3, P.ink); oval(xx, cy, rx, 2, body[1]); R(xx - rx + 2, cy - 1, rx * 2 - 4, 1, body[2]);
+      for (const oy of [-2, 2]) { disc(xx + fx * (rx + 2), cy + oy, 2, P.ink); disc(xx + fx * (rx + 2), cy + oy, 1, body[2]); dot(xx + fx * (rx + 3), cy + oy, P.ink); }
+      const sway = Math.sin(t * 4 + (e.seed || 0)), strike = wind * 3; for (let k = 0; k <= 6; k++) { const a = Math.PI * (0.15 + k / 6 * 0.85), tx = xx - fx * Math.round(Math.cos(a) * (rx - 1) - sway), ty = cy - 1 - Math.round(Math.sin(a) * (s + 3) + strike * k / 6);
+        disc(tx, ty, k < 6 ? 1 : 2, P.ink); dot(tx, ty, k < 6 ? body[1] : W('#ffe060')); }
+      eyes(xx + fx * (rx - 2) - 1, cy - 2, eye, 0);
+    } else if (kind === 'imp') { // small red devil: horns, flapping bat wings, a tail with an arrow tip
+      const flap = Math.floor(t * 10) & 1, r0 = Math.max(3, s - 1), cy = y + 1;
+      for (const sd of [-1, 1]) { const wx = xx - fx * 1 + sd * r0, wy = cy - 2; line(wx, wy, wx + sd * 5, wy - 4 + flap * 3, P.ink); line(wx + sd * 5, wy - 4 + flap * 3, wx + sd * 2, wy + 2, P.ink); R(wx + sd * 2 - (sd < 0 ? 1 : 0), wy - 1 + flap, 2, 2, body[0]); }
+      line(xx - fx * r0, cy + 2, xx - fx * (r0 + 4), cy + 4 - (Math.floor(t * 3) & 1), P.ink); dot(xx - fx * (r0 + 5), cy + 3, body[1]); legs(-r0 + 1, r0 - 3, cy + r0 - 2);
+      disc(xx, cy, r0, P.ink); disc(xx, cy, r0 - 1, body[1]); disc(xx - fx, cy - 1, Math.max(1, r0 - 3), body[2]);
+      for (const sd of [-1, 1]) { dot(xx + sd * (r0 - 2), cy - r0, W(P.bone)); dot(xx + sd * (r0 - 1), cy - r0 - 1, W(P.bone)); } eyes(xx + fx - 1, cy - 2); dot(xx + fx * 2, cy + 2, P.ink);
+    } else if (kind === 'troll' || kind === 'golem' || kind === 'yeti') { // the big ones: tall body, small head, heavy arms
+      const h = s + 3, cy = feet - h - 2 - (step ? 1 : 0), hw = s; legs(-hw + 1, hw - 3, cy + h - 2);
+      if (kind === 'golem') { R(xx - hw - 1, cy - h + 2, hw * 2 + 2, h * 2 - 1, P.ink); R(xx - hw, cy - h + 3, hw * 2, h * 2 - 3, body[1]); R(xx - hw, cy - h + 3, hw * 2, 2, body[2]); R(xx - hw, cy + h - 3, hw * 2, 1, body[0]); // a block of stone
+        R(xx - hw - 3, cy - h + 4, 3, 5, P.ink); R(xx + hw, cy - h + 4, 3, 5, P.ink); R(xx - hw - 2, cy - h + 5, 2, 3, body[2]); R(xx + hw + 1, cy - h + 5, 2, 3, body[2]); // boulder shoulders
+        line(xx - 2, cy - 2, xx + 1, cy + 3, body[0]); line(xx + 1, cy + 3, xx - 1, cy + 6, body[0]); dot(xx + fx * 3, cy + 4, W('#4a8a3a')); // cracks and moss
+        eyes(xx + fx - 1, cy - h + 5, wind > 0.3 ? '#ff2020' : W('#ffa030'));
+      } else { oval(xx, cy, hw + 1, h + 1, P.ink); oval(xx, cy, hw, h, body[1]); oval(xx - fx, cy - 1, Math.max(1, hw - 2), Math.max(1, h - 3), body[2]);
+        if (kind === 'yeti') { for (let k = -hw; k <= hw; k += 2) dot(xx + k, cy + h + ((k + Math.floor(t * 4)) & 1), body[1]); for (let k = -h + 2; k < h; k += 3) { dot(xx - hw - 1, cy + k, body[1]); dot(xx + hw + 1, cy + k + 1, body[1]); } // shaggy fur
+          R(xx + fx * 1 - 2, cy - h + 3, 5, 4, W('#7aa8d8')); eyes(xx + fx * 1 - 1, cy - h + 4, eye, 2); dot(xx - 2, cy - h, W(P.bone)); dot(xx + 2, cy - h, W(P.bone));
+        } else { disc(xx + fx * 2, cy - h + 1, 3, P.ink); disc(xx + fx * 2, cy - h + 1, 2, body[2]); eyes(xx + fx * 2 - 1, cy - h, eye, 2); dot(xx + fx * 1, cy - h + 3, W(P.bone)); dot(xx + fx * 4, cy - h + 3, W(P.bone)); // small head, tusks
+          const cx = xx + fx * (hw + 2), swing = wind > 0 ? -Math.round(wind * 4) : 0; R(cx, cy - 2 + swing, 2, 7, W('#6a4423')); R(cx - 1, cy - 4 + swing, 4, 3, W('#8a5a2a')); } } // a club
+    } else if (kind === 'skeleton') { // bone white: a skull with dark sockets, a rib cage, stick limbs; it rattles as it walks
+      const rat = e.state === 'run' && (Math.floor(t * 12) & 1) ? 1 : 0, sk = Math.max(3, s - 2), hy = y - 2, ty = hy + sk;
+      line(xx - 2, ty + 5, xx - 3 + (step ? 1 : 0), feet, W(P.bone)); line(xx + 2, ty + 5, xx + 3 - (step ? 1 : 0), feet, W(P.bone));
+      R(xx - 3, ty, 7, 6, P.ink); for (let k = 0; k < 3; k++) R(xx - 2, ty + 1 + k * 2, 5, 1, W(P.bone)); R(xx, ty, 1, 6, W(P.bone));
+      line(xx - 3, ty + 1, xx - 5, ty + 5 + rat, W(P.bone)); line(xx + 3, ty + 1, xx + 5, ty + 5 - rat, W(P.bone));
+      disc(xx + rat, hy, sk, P.ink); disc(xx + rat, hy, sk - 1, W('#efe8d6')); R(xx + rat + fx - 2, hy - 1, 2, 2, wind > 0.3 ? '#ff2020' : P.ink); R(xx + rat + fx * 2, hy - 1, 2, 2, wind > 0.3 ? '#ff2020' : P.ink); R(xx + rat - 1, hy + sk - 2, 3, 1, P.ink);
+    } else if (kind === 'bandit') { // hooded and masked, a cloak, a dagger held low
+      const hw = Math.max(3, s - 1), top = y - 1, hy = top - 2; legs(-hw + 1, hw - 3, top + s);
+      R(xx - hw - 1, top, hw * 2 + 2, s + 1, P.ink); R(xx - hw, top + 1, hw * 2, s - 1, body[1]); R(xx - hw, top + s - 1, hw * 2, 1, body[0]); R(xx - fx * (hw - 1), top + 1, 1, s - 1, body[2]); // cloak
+      disc(xx, hy, hw, P.ink); disc(xx, hy, hw - 1, body[1]); disc(xx + fx, hy + 1, Math.max(1, hw - 2), W('#e8b88a')); R(xx + fx - hw + 2, hy, hw * 2 - 3, 2, W('#2a1a1a')); eyes(xx + fx - 1, hy, eye, 2); // hood, face, mask
+      { const dx = xx + fx * (hw + 1), dy = top + 3 - Math.round(wind * 3); R(dx, dy, 1, 2, W('#6a4423')); R(dx, dy - 3, 1, 3, W('#d8dde8')); }
+    } else if (kind === 'lizard') { // long and low: snout forward, a tail behind, a crest of spikes, a flicking tongue
+      const cy = y + 1, rx = s + 1, ry = Math.max(3, s - 2); legs(-rx + 2, rx - 4, cy + ry - 1);
+      line(xx - fx * rx, cy + 1, xx - fx * (rx + 5), cy + 3 + (Math.floor(t * 5) & 1), P.ink); line(xx - fx * rx, cy, xx - fx * (rx + 4), cy + 2, body[1]);
+      oval(xx, cy, rx + 1, ry + 1, P.ink); oval(xx, cy, rx, ry, body[1]); oval(xx - fx, cy - 1, Math.max(1, rx - 3), Math.max(1, ry - 2), body[2]); R(xx - rx + 2, cy + ry - 1, rx * 2 - 3, 1, body[0]);
+      for (let k = -rx + 3; k < rx - 1; k += 2) dot(xx + k, cy - ry - 1, W('#e8d68a'));
+      disc(xx + fx * (rx + 1), cy - 1, 2, P.ink); dot(xx + fx * (rx + 1), cy - 1, body[1]); dot(xx + fx * (rx + 2), cy - 1, body[1]); R(xx + fx * (rx - 1) - 1, cy - 2, 2, 1, eye);
+      if ((Math.floor(t * 3 + (e.seed || 0)) % 4) === 0) dot(xx + fx * (rx + 3), cy, '#ff4a6a');
+    } else { // goblin: round body, long pointed ears, a hooked nose, a crooked grin
+      legs(-s + 1, s - 3, y + s - 2);
+      disc(xx, y, s, P.ink); disc(xx, y, s - 1, body[1]); disc(xx - fx, y - 1, Math.max(1, s - 3), body[2]); R(xx - s + 1, y + s - 3, s * 2 - 2, 1, body[0]);
+      for (const sd of [-1, 1]) { line(xx + sd * (s - 1), y - 2, xx + sd * (s + 3), y - 5, P.ink); line(xx + sd * (s - 1), y - 1, xx + sd * (s + 2), y - 3, body[1]); }
+      eyes(xx + fx - 1, y - 2); dot(xx + fx * (s - 1), y, body[0]); dot(xx + fx * s, y + 1, body[0]); R(xx + fx - 1, y + 2, 4, 1, P.ink); dot(xx + fx * 2, y + 3, W('#fff8d0'));
+    }
     if (wind > 0) { R(xx - fx * (s + 1), y - s - 2 - Math.round(wind * 2), 2, 4, body[1]); R(xx - fx * (s + 1), y - s - 4 - Math.round(wind * 2), 3, 3, P.stone[2]); }
     if (SETTINGS.hpBars && e.hp < e.maxHp) { R(xx - s - 1, y - s - 7, s * 2 + 2, 4, P.ink); R(xx - s, y - s - 6, Math.max(1, Math.round(s * 2 * e.hp / e.maxHp)), 2, '#ff4d6d'); }
   }
@@ -363,6 +415,21 @@
   let shake = 0, flashT = 0, runeHeat = 0;
   const pxText = (s, x, y, c, size = 8, align = 'left') => { X.font = `700 ${size}px "Pixelify Sans", monospace`; X.textAlign = align; X.textBaseline = 'top'; X.fillStyle = P.ink;
     for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1]]) X.fillText(s, x + a, y + b); X.fillStyle = c; X.fillText(s, x, y); };
+  // the act-end dungeon (js/dunplay.js): the side-door openings with a pulsing arrow, the room's name, and the minimap top left (rooms seen, doors, you)
+  function dunMapPx(g) { const ex = g.dunDoors(), [y0, y1] = DUN_DOOR, gl = Math.floor(g.time * 4) % 2;
+    for (const [k, xa, xb, dx] of [['L', 4, 20, -1], ['R', 425, 460, 1]]) { if (!ex[k]) continue;
+      const a = pr(xa, y0), b = pr(xb, y0), c = pr(xb, y1), d = pr(xa, y1); X.fillStyle = P.void || '#0c0812'; X.beginPath(); X.moveTo(a.x, a.y); X.lineTo(b.x, b.y); X.lineTo(c.x, c.y); X.lineTo(d.x, d.y); X.closePath(); X.fill();
+      const m = pr(k === 'L' ? 10 : 443, (y0 + y1) / 2), ax = Math.round(m.x), ay = Math.round(m.y), col = gl ? '#ffd84a' : '#ffb830';
+      for (let i = 0; i < 5; i++) R(ax + dx * (2 - i), ay - i, 1, i * 2 + 1, col); // an arrow pointing out through the door
+      const n = g.dunNext(k); if (n === g.dun.d.boss && g.dun.seen.has(n)) pxText('☠', ax, ay - 16, '#ff6a6a', 8, 'center'); }
+    pxText(g.screens[g.level].name.toUpperCase(), PW - 8, TOP + 6, '#fff8e0', 8, 'right');
+    const d = g.dun.d, st = 9, cs = 7, ox = 6, oy = TOP + 4, blink = Math.floor(g.time * 3) % 2;
+    R(ox - 2, oy - 2, d.w * st + 2, d.h * st + 2, 'rgba(12,8,18,.85)');
+    for (const m of g.dunMapInfo()) { if (!m.seen && !m.known) continue; const x = ox + m.c.x * st, y = oy + m.c.y * st;
+      R(x, y, cs, cs, m.seen ? '#d8c8e0' : '#5a4a60'); R(x + 1, y + 1, cs - 2, cs - 2, m.cur ? (blink ? '#ffd84a' : '#ffb830') : m.seen ? '#8a7a90' : '#2a2230');
+      if (m.seen) { if (m.c.exits.R) R(x + cs, y + 3, st - cs, 1, '#d8c8e0'); if (m.c.exits.D) R(x + 3, y + cs, 1, st - cs, '#d8c8e0'); }
+      if (m.boss) { R(x + 2, y + 2, 3, 2, '#ff6a6a'); dot(x + 2, y + 4, '#ff6a6a'); dot(x + 4, y + 4, '#ff6a6a'); } // a tiny skull
+      else if (m.loot && m.seen) R(x + 2, y + 2, 3, 3, '#ffd84a'); else if (m.start && !m.cur) R(x + 3, y + 2, 1, 3, '#9af0a8'); } }
 
   const SHOT_COL = { orbit: '#5ad8ff', spinner: '#e0e4f0', ramp: '#ff9a3a', saucer: '#ffd84a', laneSet: '#6ae06a', dropBank: '#ff5a5a', catch: '#7a9aff', enemy: '#ff7ad8' };
   const SHOT_TIP = { orbit: 'Orbit: loop the top', spinner: 'Spinner: flick it', ramp: 'Ramp: ride it up', saucer: 'Saucer: sink the ball', laneSet: 'Lanes: light all top lanes', dropBank: 'Drop bank: clear a row', catch: 'Catch: hold the ball on a flipper', enemy: 'Slay a monster' };
@@ -384,16 +451,17 @@
   function frame(now) {
     requestAnimationFrame(frame);
     const g = game; if (!g || window.PIXEL_ON === false) return; const dt = Math.min(0.05, (now - last) / 1000); last = now; if (FH !== TH * K) { FH = TH * K; FL.height = FH; LM.height = FH / 2; bg = null; buildProj(); } // a taller (or shorter) table: resize the floor and the projection
-    const t = g.time, kind = kindOf(ZONES[node.zone].enemy.kind), S = v => v * K;
+    const t = g.time, kind = ZONES[node.zone].enemy.kind, S = v => v * K;
     if (g.screenN !== frame.screenN) { frame.screenN = g.screenN; setLand((g.screens && g.screens[g.level].land) || node.zone); } // stacked tables: a new screen, a new floor to paint
     if (!bg) paintBg();
+    if (g.pxKick > 0) { shake = Math.max(shake, g.pxKick); if (g.pxKick >= 3) flashT = Math.max(flashT, 0.05); g.pxKick = 0; } // a kill kicks the screen (harder for streaks and overkills)
     shake = Math.max(0, shake - dt * 12); flashT = Math.max(0, flashT - dt); runeHeat = Math.max(0, runeHeat - dt * 0.8); hallLit = Math.max(0, hallLit - dt * 0.5);
 
     // ---- 1. floor layer, top-down: art + decals + shadows-on-the-ground ----
     X = FX; X.drawImage(bg, 0, 0);
     for (const sp of g.splats) { sd = (sp.seed * 1000) | 0; X.globalAlpha = Math.min(1, sp.life / 2); const dry = sp.born !== undefined && g.time - sp.born > 12; // old blood dries dark
-      if (sp.gib) { const gx = S(sp.x), gy = S(sp.y); R(gx - 1, gy, 3, 2, P.blood[0]); R(gx, gy, 2, 1, dry ? P.blood[0] : P.blood[1]); if (sp.bone) dot(gx + 1, gy - 1, P.bone); X.globalAlpha = 1; continue; } // a chunk, maybe with bone
-      for (let i = 0; i < (sp.drop ? 2 : 12); i++) { const r = S(sp.r) * rnd(), an = rnd() * 6.28; R(S(sp.x) + Math.cos(an) * r, S(sp.y) + Math.sin(an) * r * 0.75, 2, 1 + (rnd() * 2 | 0), dry || !(i % 3) ? P.blood[0] : P.blood[1]); } X.globalAlpha = 1; }
+      const BL = sp.col || P.blood; if (sp.gib) { const gx = S(sp.x), gy = S(sp.y); R(gx - 1, gy, 3, 2, BL[0]); R(gx, gy, 2, 1, dry ? BL[0] : BL[1]); if (sp.bone) dot(gx + 1, gy - 1, P.bone); X.globalAlpha = 1; continue; } // a chunk, maybe with bone
+      for (let i = 0; i < (sp.drop ? 2 : 12); i++) { const r = S(sp.r) * rnd(), an = rnd() * 6.28; R(S(sp.x) + Math.cos(an) * r, S(sp.y) + Math.sin(an) * r * 0.75, 2, 1 + (rnd() * 2 | 0), dry || !(i % 3) ? BL[0] : BL[1]); } X.globalAlpha = 1; }
     if (theme === 'castle') for (let k = 0; k < 16; k++) { const a = k / 16 * 6.283 + t * 0.15, on = 0.5 + 0.5 * Math.sin(t * 2.5 - k * 0.8) + runeHeat > 0.8;
       R(ROSE.x + Math.cos(a) * 46, ROSE.y + Math.sin(a) * 46, 2, 2, on ? (runeHeat > 0.3 ? '#ffe080' : '#7ab0ff') : '#262c50'); }
     for (const l of g.lanes) { const x = S(l.x), y = S(l.y); R(x - 3, y - 3, 7, 7, P.ink); R(x - 2, y - 2, 5, 5, l.lit ? P.gem[3] : P.gem[1]); dot(x - 1, y - 1, l.lit ? '#fff' : P.gem[2]); }
@@ -455,7 +523,7 @@
         for (let w = -3; w <= 3; w++) { const a = Math.abs(w), px = cx - dy * w - dx * a * 0.9, py = cy + dx * w - dy * a * 0.9;
           R(px, py, 1, 1, lit ? (rp.flash > 0 ? P.gold[3] : RLc) : '#3a3428'); } } }
     for (const s of g.saucers) { const x = S(s.x), y = S(s.y); disc(x, y, 7, P.ink); disc(x, y, 6, CP.wall[2]); disc(x, y + 1, 4, P.void); }
-    for (const b of g.blood) R(S(b.x), S(b.y), b.s > 3 ? 2 : 1, 1, P.blood[2]);
+    for (const b of g.blood) R(S(b.x), S(b.y), b.s > 3 ? 2 : 1, 1, (b.col || P.blood)[2]);
     for (const b of g.balls) { oval(S(b.x) + 1, S(b.y) + 2, 4, 2, 'rgba(0,0,0,.4)'); if (Math.hypot(b.vx, b.vy) > 700) trail.push({ x: b.x, y: b.y, l: 0.25 }); }
     const hz = ZONES[node.zone].hazard;
     for (const h of g.hazards || []) { const sp = hazardPix(h, hz), n = sp.width; X.drawImage(sp, Math.round(h.x * K - n / 2), Math.round(h.y * K - n / 2)); hazardAnim(h, hz, t); }
@@ -513,7 +581,7 @@
       if (Q.smear) { const [mx, my] = Q.smear, L = Math.hypot(mx, my) || 1; for (const o of [-1, 0, 1]) for (let i = 2; i < 5; i++) dot(x + mx / L * s0 * i * 0.6 - my / L * o * s0 * 0.6, y - s0 + my / L * s0 * i * 0.6 + mx / L * o * s0 * 0.6, '#ffffff'); }
       if (rot) { X.translate(x, y - s0); X.rotate(rot); X.translate(-x, -(y - s0)); }
       const fl = e.state === 'dead' ? (Math.floor(e.dieT * 16) % 2 ? 1 : 0) : e.flash;
-      monster({ x, y, s: q.s }, { ...e, flash: fl, state: e.state === 'dead' ? 'aim' : e.state, windup: e.windup || 1, aim: e.state === 'dead' ? 1 : e.aim }, kind, t);
+      monster({ x, y, s: q.s }, { ...e, flash: fl, state: e.state === 'dead' ? 'aim' : e.state, windup: e.windup || 1, aim: e.state === 'dead' ? 1 : e.aim }, e.kind || kind, t);
       if (e.catcher && e.state !== 'dead') { const ready = !(e.catchCd > g.time), sx = x + e.dir * Math.round(s0 * 0.7), sy = y - Math.round(s0 * 0.7), hw = Math.max(2, Math.round(s0 * 0.45)), col = ready ? '#9aa6b6' : '#5a6270'; // the shield, held to the front
         R(sx - hw - 1, sy - hw - 1, hw * 2 + 3, hw * 2 + 2, P.ink); R(sx - hw, sy - hw, hw * 2 + 1, hw * 2, col); for (let j = 0; j <= hw; j++) R(sx - hw + j, sy + hw + j - 1, hw * 2 + 1 - j * 2, 1, j === hw ? P.ink : col); R(sx, sy - hw, 1, hw * 2 + 1, '#e8b04a'); if (ready) dot(sx - hw + 1, sy - hw + 1, '#e8f0ff'); }
       if (e.coat > 0.05 && e.state !== 'dead') { const k = e.coat, n = Math.round(6 * k); // hazard coat, in pixels
@@ -532,7 +600,7 @@
     for (const d of g.dying || []) items.push([d.y, () => { const p = pr(d.x, d.y); posed(d, { x: p.x, y: p.y, s: p.s }, p); }]);
     // encounter themes: the same pieces as 2D, in pixels
     if (g.node && g.node.theme === 'defend') for (let x = 30; x < 416; x += 12) items.push([DEFEND_Y, () => { const q = pr(x, DEFEND_Y), h = Math.round(10 * q.s); R(q.x - 1, q.y - h, 3, h, '#9a6a36'); dot(q.x, q.y - h - 1, '#c8955a'); }]);
-    if (g.screens) { const S = g.screens[g.level]; if (g.level < g.screens.length - 1 && S.hatch) items.push([S.hatch.y - 20, () => { // the trapdoor up to the next screen
+    if (g.screens) { const S = g.screens[g.level]; if ((g.dun || g.level < g.screens.length - 1) && S.hatch) items.push([S.hatch.y - 20, () => { // the trapdoor up to the next screen
       const q = pr(S.hatch.x, S.hatch.y), r = Math.max(4, Math.round(14 * K * q.s)), f = Math.min(1, S.climb / CLIMB_NEED);
       oval(q.x, q.y, r + 2, Math.max(2, (r + 2) * 0.6 | 0), P.ink); oval(q.x, q.y, r + 1, Math.max(2, (r + 1) * 0.6 | 0), '#4a3a2a');
       if (S.open) { const gl = 0.5 + 0.5 * Math.sin(g.time * 6); oval(q.x, q.y, r, Math.max(1, r * 0.6 | 0), '#ffd84a'); oval(q.x, q.y, Math.max(1, r - 2), Math.max(1, (r - 2) * 0.6 | 0), gl > 0.5 ? '#fff2a0' : '#ffb830');
@@ -573,8 +641,8 @@
       X.beginPath(); X.moveTo(a.x, a.y); X.lineTo(b.x, b.y); X.lineTo(c.x, c.y); X.lineTo(d.x, d.y); X.closePath(); X.fill(); for (let x = Math.round(a.x); x < b.x; x += 2) dot(x, Math.round(a.y + Math.sin(x * 0.3 + t * 3)), '#bfe6ff');
       const m = pr(24, TIDE_DROWN), n = pr(421, TIDE_DROWN); for (let x = Math.round(m.x); x < n.x; x += 4) dot(x, Math.round(m.y), '#ff6060'); }]); }
     const es = g.enemies.filter(e => !e.dead);
-    for (const [e, p] of seen) if (!es.includes(e)) { burst(p.x, p.y, 30, P.blood[2], 200, 10); burst(p.x, p.y, 8, P.bone, 140, 10); rings.push({ x: p.x, y: p.y, r: 6, life: 0.5, c: '#ff5040' }); shake = 3; flashT = 0.08; seen.delete(e); }
-    for (const e of es) { seen.set(e, { x: e.x, y: e.y }); if (e.flash > 0 && !(prev.get(e) > 0)) { burst(e.x, e.y, 10, P.blood[2], 150, 10); shake = Math.max(shake, 1.5); } prev.set(e, e.flash || 0);
+    for (const [e, p] of seen) if (!es.includes(e)) { const GO = g.goreOf ? g.goreOf(e) : { blood: P.blood }; burst(p.x, p.y, 30, GO.blood[2], 200, 10); burst(p.x, p.y, GO.bones ? 12 : 4, GO.bones ? P.bone : GO.blood[1], 140, 10); rings.push({ x: p.x, y: p.y, r: 6, life: 0.5, c: '#ff5040' }); shake = 3; flashT = 0.08; seen.delete(e); }
+    for (const e of es) { seen.set(e, { x: e.x, y: e.y }); if (e.flash > 0 && !(prev.get(e) > 0)) { burst(e.x, e.y, 10, (g.goreOf ? g.goreOf(e).blood : P.blood)[2], 150, 10); shake = Math.max(shake, 1.5); } prev.set(e, e.flash || 0);
       const up = e.ramp || e.state === 'climb' || e.state === 'fall';
       items.push([up ? 1e5 + 0.5 : e.y, () => { // lifted onto a ramp by its height; arriving monsters slide in over the rail or rise out of the hazard
         const p = pr(e.x, e.y); let q = { x: p.x, y: p.y - Math.round((e.z || 0) * K * p.s), s: p.s };
@@ -698,11 +766,24 @@
     for (const [k, x] of [[g.kickL, 40], [g.kickR, 405], [g.kickC, 222.5]]) if (k && k.enabled && !(g.sealed && k !== g.kickC)) { const q = pr(x, 822 + EXT); pxText(g.kickCharges > 99 ? '∞' : String(g.kickCharges), q.x, q.y - 4, g.kickCharges > 0 ? '#9af0a8' : '#4a6a50', 8, 'center'); }
     if (g.wind) pxText((g.wind > 0 ? 'WIND >>' : '<< WIND') + ' ' + Math.abs(Math.round(g.wind / 26)), PW / 2, TOP + 30, '#c8d8f0', 8, 'center'); // wind lands push the ball sideways
     for (const d of g.dmgFloats) { const q = pr(d.x, d.y); pxText(d.text, q.x, q.y - 14 - (0.9 - d.life) * 14, d.col, d.size > 22 ? 16 : 8, 'center'); }
+    for (const c of g.corpses || []) { const q = pr(c.x, c.y), r = Math.max(3, Math.round(c.r * K)), y = q.y - 8 - Math.round(Math.sin(c.life / 0.8 * Math.PI) * 10), ox = Math.round(Math.cos(c.spin) * r * 0.4); // a flung body, tumbling in an arc
+      R(q.x - r, q.y - 1, r * 2, 2, 'rgba(0,0,0,.35)'); R(q.x - r - 1, y - r, r * 2 + 2, r * 2, P.ink); R(q.x - r, y - r + 1, r * 2, r * 2 - 2, c.skin); R(q.x + ox - 1, y - 2, 3, 3, c.col); dot(q.x - ox, y - 1, '#fff'); }
+    for (const e of g.enemies) if (!e.dead && (e.rs === 'wind' || e.rs === 'hide' || e.rs === 'dash')) { // monster attack timers: every harmful job shows its countdown first
+      const q = pr(e.x, e.y), k = e.rs === 'dash' ? 0 : Math.max(0, e.windT / e.windMax), lab = e.rs === 'dash' ? 'CHARGE!' : e.role === 'charger' ? 'CHARGE' : e.role === 'thief' ? 'STEAL' : 'AMBUSH', w = 22, x0 = Math.round(q.x - w / 2), y0 = Math.round(q.y - 34);
+      const hot = k < 0.35, col = hot ? (Math.floor(t * 10) % 2 ? '#ff3a3a' : '#ffd84a') : e.role === 'charger' ? '#ff8a2a' : '#ff7ad8';
+      pxText(lab, q.x, y0 - 10, col, 8, 'center'); if (e.rs !== 'dash') { R(x0 - 1, y0 - 1, w + 2, 4, P.ink); R(x0, y0, Math.max(1, Math.round(w * k)), 2, col); }
+      if (e.role === 'charger' && e.rs === 'wind' && g.flippers[e.tf]) { const f = g.flippers[e.tf], fq = pr(f.px + f.side * 30, f.py); for (let i = 1; i < 8; i++) if ((i + Math.floor(t * 8)) % 2) dot(q.x + (fq.x - q.x) * i / 8, q.y + (fq.y - q.y) * i / 8, col); } }
+    if (g.callout) { const co = g.callout, a = co.max - co.life, pop = a < 0.12 ? 1.8 - a / 0.12 * 0.8 : 1, sz = Math.round((8 + co.size * 3) * pop / 2) * 2; // kill streak call-out, stamped big mid-table
+      X.globalAlpha = Math.min(1, co.life * 3); pxText(co.text, PW / 2 + (a < 0.12 ? Math.round((Math.random() - 0.5) * 3) : 0), Math.round(SH * 0.42) - sz / 2, co.col, sz, 'center'); X.globalAlpha = 1; }
     if (flashT > 0) { X.globalAlpha = flashT * 3; R(-4, -4, PW + 8, SH + 8, '#fff0e0'); X.globalAlpha = 1; }
     X.restore();
 
     // ---- HUD ----
     R(0, 0, PW, HUD, P.bark[1]); R(0, HUD - 2, PW, 2, P.ink); R(0, 0, PW, 1, P.bark[3]);
+    if (g.lust !== undefined) { const rg = g.buffs.rampage > 0, f = rg ? g.buffs.rampage / 7 : g.lust / 10, w = Math.round((PW - 2) * Math.min(1, f)); // Bloodlust: a blood line along the HUD's bottom edge; full = RAMPAGE
+      R(1, HUD - 2, w, 2, rg ? (Math.floor(t * 12) % 2 ? '#ff2a2a' : '#ffd84a') : '#c8141f');
+      if (rg) { X.globalAlpha = 0.35 + 0.25 * Math.sin(t * 10); for (const [x, y, w2, h2] of [[0, HUD, 2, SH - HUD], [PW - 2, HUD, 2, SH - HUD], [0, SH - 2, PW, 2]]) R(x, y, w2, h2, '#ff2a2a'); X.globalAlpha = 1;
+        pxText('RAMPAGE x2 ' + g.buffs.rampage.toFixed(1), PW / 2, HUD + 3, Math.floor(t * 6) % 2 ? '#fff' : '#ff5a3a', 8, 'center'); } }
     { // THE SCORE: big, always on top, rolls up to the real total and pops harder the bigger the gain (it lives in the HUD strip, never over the table)
       const sc = Math.round(g.score); if (frame.sc === undefined || sc < frame.sc) { frame.sc = sc; frame.shown = sc; frame.gains = []; frame.pop = 0; }
       const gain = sc - frame.sc; frame.sc = sc;
@@ -732,7 +813,8 @@
       for (let i = 0; i < Math.min(nb, 6); i++) { disc(bx + i * 7, by, 3, P.ink); disc(bx + i * 7, by, 2, P.stone[3]); dot(bx + i * 7 - 1, by - 1, '#fff'); }
       if (nb > 6) pxText('+' + (nb - 6), bx + 6 * 7, by - 4, '#fff8e0', 8, 'left');
       if (nb === 0) pxText('LAST BALL', bx - 2, by - 4, '#ff9a8a', 8, 'left'); }
-    if (g.screens) { const n = g.screens.length; pxText(g.screens[g.level].name.toUpperCase() + ' ' + (g.level + 1) + '/' + n, 8, TOP + 6, '#fff8e0', 8, 'left'); // which screen of the stack you are on
+    if (g.dun) dunMapPx(g);
+    if (g.screens && !g.dun) { const n = g.screens.length; pxText(g.screens[g.level].name.toUpperCase() + ' ' + (g.level + 1) + '/' + n, 8, TOP + 6, '#fff8e0', 8, 'left'); // which screen of the stack you are on
       for (let i = 0; i < n; i++) R(8 + i * 7, TOP + 18, 5, 4, i === g.level ? '#ffd84a' : i < g.level ? '#a08040' : '#3a2a3a'); }
     if (g.screenFade > 0) { X.fillStyle = `rgba(0,0,0,${g.screenFade / 0.35})`; X.fillRect(0, 0, PW, SH); }
     const qw = g.won && !g.over && g.quickWindow ? g.quickWindow() : 0;
@@ -742,6 +824,7 @@
           for (let i = 0; i < 36; i++) { const a = i / 36 * 6.283 + Math.random() * 0.2, v = 40 + Math.random() * 90; frame.boom.push({ x: bx, y: byy, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1.2 + Math.random() * 0.8, d: k * 0.18, col }); } } }
       const since = t - frame.wonT, dtp = 1 / 60;
       for (const p of frame.boom || []) { if (since < p.d) continue; p.life -= dtp; if (p.life <= 0) continue; p.vy += 60 * dtp; p.vx *= 0.98; p.x += p.vx * dtp; p.y += p.vy * dtp; R(p.x | 0, p.y | 0, p.life > 0.6 ? 2 : 1, p.life > 0.6 ? 2 : 1, p.col); }
+      if (!g.winOpen) { // the win screen says all this while it is open
       const by = HUD + 1, h = Math.max(40, TOP - HUD - 4), pul = 0.5 + 0.5 * Math.sin(t * 8), big = since < 0.6 ? 1 + (0.6 - since) * 1.5 : 1;
       X.globalAlpha = 0.45 + 0.45 * pul; for (const [x, y, w, hh] of [[0, HUD, PW, 3], [0, SH - 3, PW, 3], [0, HUD, 3, SH - HUD], [PW - 3, HUD, 3, SH - HUD]]) R(x, y, w, hh, P.gold[2]); X.globalAlpha = 1;
       X.fillStyle = 'rgba(10,6,16,.88)'; X.fillRect(0, by, PW, h); R(0, by, PW, 2, P.gold[2]); R(0, by + h - 2, PW, 2, P.gold[2]);
@@ -749,7 +832,7 @@
       if (qw > 0) { pxText(`⚡ LEAVE NOW: +${QUICK_REWARD.gold} GOLD +${QUICK_REWARD.heal} HP  (C)`, PW / 2, by + 21, '#9af0a8', 8, 'center');
         const bw = Math.round((PW - 20) * qw / QUICK_ESCAPE_WINDOW); R(9, by + h - 8, PW - 18, 4, P.ink); R(10, by + h - 7, bw, 2, Math.floor(t * 10) % 2 ? '#fff' : '#9af0a8'); }
       else { pxText(g.cashing > 0 ? 'DEPARTING... ' + g.cashing.toFixed(1) + 'S' : 'PRESS C TO EXIT ANY TIME', PW / 2, by + 21, Math.floor(t * 3) % 2 ? '#fff' : '#9af0a8', 8, 'center');
-        pxText('STAYING EARNS GLORY GOLD, BUT DRAINS HP', PW / 2, by + h - 11, '#c8b8a0', 8, 'center'); }
+        pxText('STAYING EARNS GLORY GOLD, BUT DRAINS HP', PW / 2, by + h - 11, '#c8b8a0', 8, 'center'); } }
     } else if (frame.wonSeen && frame.wonSeen !== g) frame.wonSeen = null;
     if (g.L.foe && feat('foe') && !g.over) { /* THE FOE (prototype, layout foe: { name, goal }): a baddie standing behind the far edge of the table. Score is your beating: his bar drains toward the goal, every tenth is a hit he reels from, and he looks more beaten the closer you get. When you get hurt he gloats and the screen flashes red. */
       const F = g.L.foe, fs = frame.foe && frame.foe.g === g ? frame.foe : (frame.foe = { g, step: 0, hitT: -9, hp: g.run.hp, atkT: -9, sparks: [] });
@@ -844,7 +927,8 @@
       if (!T.swapped) T.snapPix = cp(T.snapPix || document.createElement('canvas'));
       else { const k = g.slideK(); if (k < 1 && T.snapPix) { const tmp = cp(frame.slideTmp || (frame.slideTmp = document.createElement('canvas'))), h = SH - HUD;
         X.beginPath(); X.rect(0, HUD, PW, h); X.clip(); X.fillStyle = P.void; X.fillRect(0, HUD, PW, h);
-        X.drawImage(T.snapPix, 0, HUD, PW, h, 0, HUD + Math.round(T.dir * h * k), PW, h); X.drawImage(tmp, 0, HUD, PW, h, 0, HUD - Math.round(T.dir * h * (1 - k)), PW, h); } }
+        if (T.axis === 'x') { X.drawImage(T.snapPix, 0, HUD, PW, h, Math.round(T.dir * PW * k), HUD, PW, h); X.drawImage(tmp, 0, HUD, PW, h, -Math.round(T.dir * PW * (1 - k)), HUD, PW, h); } // a dungeon side door: the rooms slide sideways
+        else { X.drawImage(T.snapPix, 0, HUD, PW, h, 0, HUD + Math.round(T.dir * h * k), PW, h); X.drawImage(tmp, 0, HUD, PW, h, 0, HUD - Math.round(T.dir * h * (1 - k)), PW, h); } } }
       X.restore(); }
   }
 

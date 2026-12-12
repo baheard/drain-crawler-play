@@ -19,6 +19,7 @@
   async function post(item) { // true: done with it. false: keep it and try later
     try { const r = await fetch(SERVER, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(item) }); return r.ok || r.status === 400 || r.status === 413; } catch (e) { return false; }
   }
+  window.FB = { context, post, name: () => read(NAME, ''), setName: v => write(NAME, v) }; // js/winscreen.js sends its ratings the same way
   let flushing = false;
   async function flush() {
     if (flushing) return; flushing = true;

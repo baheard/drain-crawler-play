@@ -63,8 +63,19 @@ function labBattle(zone, layout) {
   if (!LAB.enemies && window.DC && DC.t) { DC.quiet = true; DC.t.enemies.length = 0; } else if (window.DC) DC.quiet = false;
 }
 
+// The act-end dungeon (js/dunplay.js): a random map of very simple rooms with the act's boss in the lair. seed: repeat a map (DC tests).
+function labDungeon(zone, seed) {
+  if (!RUN || !RUN.lab) kitLoad(LAB.kit);
+  RUN.act = LAB.act; RUN.hp = RUN.maxHp; zone = ZONES[zone] ? zone : 'arcade';
+  const boss = [].concat(BOSSES[LAB.act - 1] || BOSSES[0])[0], [w, h] = (LAB.dunSize || '4x3').split('x').map(Number);
+  const n = dunNode({ lab: true, type: 'boss', zone, floor: (LAB.act - 1) * 4 + 1, act: LAB.act, target: 20000, skill: 'power', bossName: boss.name, bossKind: boss.kind || null,
+    lairLayout: boss.layout || 'arena' }, { w, h, seed });
+  RUN.stats.balls = Math.max(RUN.stats.balls, 6);
+  playTable(n); labLevelBar(); if (window.DC) DC.quiet = false;
+}
+
 // Stacked levels in a lab battle: buttons and keys to open the door or change level without earning it.
-const labT = () => RUN && RUN.lab && window.DC && DC.t && !DC.t.stopped && !DC.t.over && DC.t.screens ? DC.t : null;
+const labT = () => RUN && RUN.lab && window.DC && DC.t && !DC.t.stopped && !DC.t.over && DC.t.screens && !DC.t.dun ? DC.t : null; // not in a dungeon: its doors are the way round
 function labLevel(d) {
   const t = labT(); if (!t || t.trans) return; const to = t.level + d;
   if (to < 0 || to >= t.screens.length) return toast(d > 0 ? 'Already on the top level' : 'Already on the bottom level');
@@ -161,6 +172,7 @@ function labScreen() {
       <label data-tip="${esc2(LAB.theme ? THEMES[LAB.theme].desc : 'A battle theme changes the goal: Siege, Heist and so on.')}">Theme <select id="lab-theme"${boss ? ' disabled' : ''}><option value="">none</option>${Object.entries(THEMES).map(([k, T]) => `<option value="${k}"${LAB.theme === k ? ' selected' : ''}>${T.icon} ${T.name}</option>`).join('')}</select></label>
       <label data-tip="Stacked levels: climb from one table to the next through a door">Levels <select id="lab-levels-n"${boss ? ' disabled' : ''}>${[1, 2, 3, 4].map(i => `<option${LAB.levels === i ? ' selected' : ''}>${i}</option>`).join('')}</select></label>
       <label title="Off is for table design: the table with nothing on it"><input type="checkbox" id="lab-en"${LAB.enemies ? ' checked' : ''}> monsters</label>
+      <button class="btn" id="lab-dun" data-tip="The act-end dungeon: a random map of very simple rooms. Go out the side doors, up through the trapdoor, fall when you drain, and find the boss lair (the act's boss is there). Uses the land, hero and act picked here. Never saved.">🏰 Dungeon</button><select id="lab-dun-size" data-tip="Dungeon size (rooms across × floors)">${['4x3', '4x4', '5x4'].map(z => `<option${LAB.dunSize === z ? ' selected' : ''}>${z}</option>`).join('')}</select>
       <input type="search" id="lab-q" placeholder="Search tables and lands" value="${esc2(LAB.q)}"><a class="btn" href="editor.html?t=${encodeURIComponent(cur || P.l)}&zone=${P.z}" target="dc-editor" data-tip="Open this table in the table editor (a separate page)">✏ Edit table</a></div>
     ${stacked ? `<div class="lab-bar2"><b>Pick a table for level:</b>${Array.from({ length: LAB.levels }, (_, i) => { const k = i ? LAB.stack[i] : P.l; return `<button class="lab-lv${lv === i ? ' on' : ''}" data-lv="${i}">${i + 1} · ${k && LAYOUTS[k] ? LAYOUTS[k].name : '🎲 random'}</button>`; }).join('')}${lv && LAB.stack[lv] ? '<button class="lab-lv" id="lab-lv-rnd">🎲 Make it random</button>' : ''}</div>
     <p class="small">Level 1 is the bottom${LAB.theme === 'defend' ? ' (Defend starts you at the top)' : ''}. In the battle: PageUp and PageDown change level, O opens the door.</p>` : ''}
@@ -295,6 +307,8 @@ function labScreen() {
   $$('[data-lv]').forEach(b => b.onclick = () => { LAB.lv = +b.dataset.lv; labScreen(); });
   if ($('#lab-lv-rnd')) $('#lab-lv-rnd').onclick = () => { LAB.stack[LAB.lv] = null; labScreen(); };
   if ($('#lab-en')) $('#lab-en').onchange = e => { LAB.enemies = e.target.checked; labScreen(); };
+  if ($('#lab-dun')) $('#lab-dun').onclick = () => labDungeon(LAB.pick.z);
+  if ($('#lab-dun-size')) $('#lab-dun-size').onchange = e => { LAB.dunSize = e.target.value; };
   if ($('#lab-kit')) $('#lab-kit').onchange = e => { kitLoad(e.target.value); labScreen(); };
   $$('.lab-opt').forEach(b => b.onclick = () => { if (b.dataset.l) { if (LAB.lv) LAB.stack[LAB.lv] = b.dataset.l; else LAB.pick.l = b.dataset.l; } if (b.dataset.z) LAB.pick.z = b.dataset.z; labScreen(); });
   if ($('#kit-new')) $('#kit-new').onclick = () => { const n = (prompt('Name for this kit:', CHARACTERS[RUN.char].name + ' + ') || '').trim(); if (!n) return;

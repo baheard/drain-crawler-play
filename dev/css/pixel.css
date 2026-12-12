@@ -14,6 +14,10 @@ body:not(.sandbox) .help { z-index: 4; }
 /* pixel art map (js/pixmap.js): the canvas is what you see; the SVG stays on top, invisible, for clicks and tips */
 .mapwrap.pix { position: relative; background: none; border: none; box-shadow: none; border-radius: 0; padding: 0; }
 .mapwrap.pix canvas.pixmap { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; filter: drop-shadow(0 6px 0 rgba(0,0,0,.45)); }
+/* the island map is wide: it fits a computer screen whole; on a phone it keeps its size and you slide it sideways */
+.mapwrap.land { max-width: min(1400px, calc((100vh - 130px) * 1.55)); min-width: 720px; }
+.mapscreen:has(.mapwrap.land) { max-width: none; width: 100%; box-sizing: border-box; overflow-x: auto; }
+.mapscreen:has(.mapwrap.land) .maphead h2 { margin: 0 0 4px; }
 .mapwrap.pix svg.map { position: relative; opacity: 0; }
 .mapscreen .maphead { font-family: "Pixelify Sans", monospace; }
 .mapscreen .maphead h2 { font-family: "Pixelify Sans", monospace; letter-spacing: 2px; }
@@ -39,3 +43,74 @@ img.pxi.big { height: 44px; } .card.ballcard { border-color: var(--bc); box-shad
 .screen.title details.how { font-family: "Pixelify Sans", monospace; color: #3a2210; background: #e8d0a0; max-width: 560px; margin: 22px auto 0; padding: 8px 14px; text-align: left;
   box-shadow: 0 0 0 3px #12060a, 4px 4px 0 3px rgba(0,0,0,.5); }
 .screen.title details.how summary { cursor: pointer; text-align: center; color: #6a2a0c; }
+
+/* ===== pixel art pages outside the table: the win screen, Victory, the end of a run (js/pixui.js) ===== */
+/* Pixelify Sans is for titles only: its 5 is the same shape as S and its 7 looks like a 1 */
+/* DESIGN SYSTEM: colours and their jobs. Rules: .tome/design-system.md. Living samples: proto/design.html */
+:root {
+  --px-ink: #12060a;       /* every outline and shadow */
+  --px-text: #f6ead0; --px-dim: #c0b2d0;            /* words on dark */
+  --px-slab: #2c2040; --px-slab-hi: #4a3a66; --px-slab-lo: #1a1028; --px-well: #160c24; /* dark stone: cards, tips, anything you pick; well = sunk into it */
+  --px-stone: #5e5470; --px-stone-hi: #8a80a0; --px-stone-lo: #3a3248; /* second buttons */
+  --px-parch: #e8d0a0; --px-parch-lo: #c8a468; --px-brown: #3a2210; /* parchment, for reading only, and its ink */
+  --px-gold: #ffd84a; --px-gold-lo: #e08a30; --px-gold-dk: #8a3a0c; /* score, money, the one main button, what you point at. Nothing else */
+  --px-key: #8fdcff; --px-key-parch: #6a1fa8;       /* keywords you can hover: on dark, on parchment */
+  --px-good: #8ae87a; --px-bad: #ff8a7a;            /* better, worse */
+  --px-common: #a89cb8; --px-uncommon: #62cc6a; --px-rare: #b58aff; --px-boss: #ff6a5a; /* rarity: the frame and the small word, never the whole card */
+}
+.px-ui, .px-ui button, .px-ui textarea, .px-ui .btn, .px-ui b, .px-ui .card b { font-family: "Jersey 15", "Pixelify Sans", monospace; font-weight: 400; } .px-ui h2, .px-ui h3 { font-family: "Pixelify Sans", monospace; }
+img.pxu, canvas.pxscore { image-rendering: pixelated; image-rendering: crisp-edges; } img.pxu { height: 1.2em; vertical-align: -0.22em; }
+canvas.pxscore { display: block; margin: 0 auto; }
+.px-ui h2 { font-weight: 700; font-size: clamp(30px, 7vw, 46px); letter-spacing: 2px; line-height: 1; text-transform: uppercase; color: #ffd36a; -webkit-text-stroke: 0; text-shadow: 0 3px 0 #c8701c, 0 6px 0 #6a2a0c, 4px 8px 0 #12060a, -2px 0 0 #12060a, 2px 0 0 #12060a, 0 -2px 0 #12060a; }
+.px-ui h2.bad { color: #ff8a7a; text-shadow: 0 3px 0 #b3262e, 0 6px 0 #5a0e16, 4px 8px 0 #12060a, -2px 0 0 #12060a, 2px 0 0 #12060a, 0 -2px 0 #12060a; }
+.px-run { box-sizing: border-box; max-width: 500px; margin: 8px auto 0; font-size: 22px; } .px-run > div:first-child { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 14px; }
+.px-bar { height: 12px; margin-top: 4px; background: #1c1030; box-shadow: 0 0 0 3px #12060a; } .px-bar i { display: block; height: 100%; background: linear-gradient(#ffe07a 0 33%, #ffb03a 33% 66%, #d0701c 66%); }
+/* square stone and gold buttons, as on the title screen */
+.px-ui .btn, .ws-go button { border: 0; border-radius: 0; color: var(--px-text); font-weight: 400; text-shadow: 2px 2px 0 #12060a; background: linear-gradient(#5e5470, #3a3248); box-shadow: 0 0 0 3px #12060a, inset 0 3px 0 #8a80a0, inset 0 -4px 0 #221a30, 0 6px 0 3px rgba(0,0,0,.55); transition: transform .08s, filter .08s; }
+.px-ui .btn:hover, .ws-go button:hover { filter: brightness(1.15); transform: translateY(-2px); } .px-ui .btn:active, .ws-go button:active { transform: translateY(2px); }
+.px-ui .btn.big, .ws-go .ws-leave { color: #2a1206; text-shadow: 1px 1px 0 #ffe6a0; background: linear-gradient(#ffc04a, #e08a30); box-shadow: 0 0 0 3px #12060a, inset 0 3px 0 #fff0a0, inset 0 -4px 0 #8a3a0c, 0 6px 0 3px rgba(0,0,0,.55); }
+
+/* the win screen: a parchment scroll on wooden rollers */
+.ws-box { position: relative; margin: auto; width: min(500px, calc(100% - 16px)); box-sizing: border-box; padding: 26px 22px 24px; text-align: center; font-size: 22px; color: #3a2210; background: var(--px-paper, none) #e8d0a0; background-size: 144px; image-rendering: pixelated; box-shadow: -4px 0 0 #12060a, 4px 0 0 #12060a, inset 6px 0 0 #d8b884, inset -6px 0 0 #d8b884; animation: wsOpen .22s steps(5); }
+.ws-box::before, .ws-box::after { content: ""; position: absolute; left: -12px; right: -12px; height: 14px; background: linear-gradient(90deg, #c8322a 8px, transparent 8px calc(100% - 8px), #c8322a calc(100% - 8px)), linear-gradient(#b87a3e 0 3px, #8a5228 3px 10px, #5a3216 10px); box-shadow: 0 0 0 4px #12060a; }
+.ws-box::before { top: -6px; } .ws-box::after { bottom: -6px; }
+@keyframes wsOpen { from { clip-path: inset(45% -20px); } to { clip-path: inset(-20px); } }
+.ws-box h2 { margin: 2px 0 12px; font-size: clamp(26px, 7.4vw, 38px); }
+.ws-where { margin: 8px 0 0; } .ws-gold { margin: 8px 0 0; } .ws-box .px-run { margin-top: 10px; }
+.ws-goals { list-style: none; margin: 12px 0; padding: 0; text-align: left; } .ws-goals li { display: flex; gap: 10px; align-items: center; padding: 3px 0; } .ws-goals img { flex: none; width: 20px; height: auto; } .ws-goals small { font-size: 19px; }
+.ws-rate { border-top: 3px solid #c8a468; padding-top: 10px; }
+.ws-stars { display: flex; justify-content: center; } .ws-stars button { width: 54px; height: 50px; padding: 5px; border: 0; background: none; box-shadow: none; cursor: pointer; } .ws-stars img { display: block; width: 44px; height: 40px; object-fit: contain; image-rendering: pixelated; } .ws-stars button:hover { transform: translateY(-3px); }
+.ws-say { min-height: 22px; }
+.ws-rate textarea { display: block; width: 100%; box-sizing: border-box; min-height: 70px; margin: 4px 0 0; padding: 8px 10px; font-size: 20px; color: #12060a; background: #fff6dc; border: 0; border-radius: 0; box-shadow: 0 0 0 3px #12060a, inset 0 3px 0 #d8c49a; resize: vertical; user-select: text; -webkit-user-select: text; } .ws-rate ::placeholder { color: #6b5138; opacity: 1; }
+.ws-go { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 18px; } .ws-go button { flex: 1 1 170px; min-height: 58px; padding: 8px 10px; font-size: 19px; cursor: pointer; } .ws-go b { display: block; font-size: 26px; } .ws-go small { font-size: 19px; font-weight: 400; }
+#winscreen button:focus-visible, #winscreen textarea:focus-visible { outline: 3px solid #1a5ad0; outline-offset: 4px; }
+
+/* Victory and the end of a run */
+.screen.px-ui { position: relative; font-size: 22px; } .screen.px-ui > * { position: relative; z-index: 1; } .screen.px-ui canvas.titlebg { position: fixed; inset: 0; z-index: 0; width: 100%; height: 100%; object-fit: cover; image-rendering: pixelated; filter: brightness(.38); }
+.screen.px-ui h2 { margin: 6px 0 16px; } .screen.px-ui h3 { margin: 26px 0 12px; font-weight: 700; font-size: 29px; letter-spacing: 1px; color: var(--px-text); text-shadow: 3px 3px 0 #12060a; }
+.px-board { max-width: 700px; margin: 0 auto; } .screen.px-ui p { text-shadow: 2px 2px 0 #12060a; } .screen.px-ui .story { max-width: 640px; margin: 16px auto 0; }
+.px-loot { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin: 20px 0 10px; } .px-loot span { display: flex; align-items: center; gap: 10px; padding: 8px 14px; font-size: 29px; color: var(--px-text); text-shadow: 2px 2px 0 var(--px-ink); background: var(--px-slab); box-shadow: 0 0 0 3px var(--px-ink), inset 0 3px 0 var(--px-slab-hi), inset 0 -3px 0 var(--px-slab-lo); } .px-loot img.pxu { height: 27px; }
+.px-ui .card { --r: var(--px-slab-hi); border: 0; border-radius: 0; color: var(--px-text); background: var(--px-slab); box-shadow: inset 0 0 0 3px var(--r), inset 0 -8px 0 var(--px-slab-lo), 0 -4px 0 var(--px-ink), 0 4px 0 var(--px-ink), -4px 0 0 var(--px-ink), 4px 0 0 var(--px-ink), 4px 10px 0 rgba(0,0,0,.5); } .px-ui .card::before { display: none; }
+.px-ui .r-common { --r: var(--px-common); } .px-ui .r-uncommon { --r: var(--px-uncommon); } .px-ui .r-rare { --r: var(--px-rare); } .px-ui .r-boss { --r: var(--px-boss); } .px-ui .card.ballcard { --r: var(--bc); }
+.px-ui .cards { gap: 20px; } .px-ui .card:hover { --r: var(--px-gold); transform: translateY(-4px); } .px-ui .card b { font-size: 24px; letter-spacing: 0; color: var(--px-text); } .screen.px-ui .card p { font-size: 20px; text-shadow: none; } .px-ui .card small { font-size: 19px; opacity: 1; color: var(--px-dim); }
+.px-ui .card .icon { font-size: 44px; line-height: 1; filter: none; } .px-ui .card .icon img.pxu { height: 60px; width: 60px; } .px-ui .card .icon img.pxi { height: 49px; }
+@media (max-width: 480px) { .ws-box { padding: 22px 14px 20px; } .px-run { font-size: 20px; } .ws-go { gap: 12px; } .ws-go button { flex-basis: 130px; } }
+@media (prefers-reduced-motion: reduce) { .ws-box { animation: none; } .px-ui .btn, .ws-go button, .ws-stars button, .px-ui .card { transition: none; } }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+body:has(.screen.px-ui) .topbar { position: relative; z-index: 2; } .px-ui .card small { display: block; text-transform: none; }
+.px-picks { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 0 34px; } .px-picks .cards { margin-bottom: 6px; } .px-picks > .btn { align-self: center; }
+body:has(.px-ui) .help { display: none; }
+.screen.px-ui .small { font-size: 19px; }
+
+/* pick an upgrade: three stone tiles, and one panel under them that explains the one you point at */
+.px-ups { display: flex; justify-content: center; gap: 22px; } .px-ups button { width: 104px; height: 104px; padding: 0; border: 0; border-radius: 0; cursor: pointer; background: var(--px-slab); box-shadow: inset 0 0 0 3px var(--px-slab-hi), inset 0 -8px 0 var(--px-slab-lo), 0 0 0 4px var(--px-ink), 4px 10px 0 rgba(0,0,0,.5); transition: transform .08s; }
+.px-ups img.pxu { display: block; width: 65px; height: 65px; object-fit: contain; margin: 0 auto 4px; } .px-ups button.on { transform: translateY(-4px); box-shadow: inset 0 0 0 4px var(--px-gold), inset 0 -8px 0 var(--px-slab-lo), 0 0 0 4px var(--px-ink), 4px 14px 0 rgba(0,0,0,.5); } .px-ups button:focus-visible { outline: 3px solid var(--px-key); outline-offset: 6px; }
+.px-upsay { box-sizing: border-box; width: min(420px, 100%); min-height: 148px; margin: 20px auto 18px; padding: 12px 16px; color: var(--px-text); background: var(--px-well); box-shadow: 0 0 0 3px var(--px-ink), inset 0 3px 0 rgba(0,0,0,.5); } .px-upsay b { font-size: 26px; } .screen.px-ui .px-upsay p { margin: 2px 0 8px; color: var(--px-dim); } .screen.px-ui .px-upsay .hint { margin: 44px 0; }
+.px-upsay .step { font-size: 24px; } .px-upsay .step span { font-size: 20px; color: var(--px-dim); } .px-upsay s { text-decoration: none; } .px-upsay i { font-style: normal; font-size: 15px; vertical-align: 3px; color: var(--px-dim); } .px-upsay em { font-style: normal; color: var(--px-good); } .px-upsay small { color: var(--px-dim); font-size: 18px; }
+
+/* keywords and hover tips, everywhere in the game: always dark stone with light words */
+.px-ui .kw, .px-ui .card .kw { color: var(--px-key); border-bottom: 2px dotted currentColor; text-shadow: none; } .ws-box .kw { color: var(--px-key-parch); }
+#tip { max-width: 400px; padding: 10px 14px; font: 400 20px/1.25 "Jersey 15", "Pixelify Sans", monospace; color: var(--px-text); background: var(--px-slab); border: 0; border-radius: 0; box-shadow: inset 0 3px 0 var(--px-slab-hi), inset 0 -3px 0 var(--px-slab-lo), 0 0 0 3px var(--px-ink), 5px 8px 0 rgba(0,0,0,.5); }
+#tip .kw { color: var(--px-key); border-bottom: 0; font-weight: 400; } #tip .tkw { margin-top: 8px; padding: 6px 10px; font-size: 18px; color: var(--px-text); background: var(--px-well); border: 0; border-radius: 0; } #tip .tkw b { color: var(--px-key); font-size: 20px; font-weight: 400; }
+@media (max-width: 480px) { .px-ups { gap: 14px; } .px-ups button { width: 92px; height: 92px; } }
+@media (prefers-reduced-motion: reduce) { .px-ups button { transition: none; } }

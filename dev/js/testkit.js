@@ -22,7 +22,7 @@
       if (typeof RUN === 'undefined' || !RUN || !RUN.stats) startRun(o.hero || 'bruiser');
       playTable(Object.assign({ type: 'table', zone, layout, floor: 1, act: 1, target: 20000, skill: 'power',
         chapters: [{ kind: 'enemy', n: 99, label: 'test', icon: '🧪' }] }, o.node || {}));
-      this.quiet = o.enemies !== true; if (this.quiet) this.t.enemies.length = 0;
+      this.t.noWin = !o.win; /* the win screen would freeze a test: ask for it with { win: true } */ this.quiet = o.enemies !== true; if (this.quiet) this.t.enemies.length = 0;
       this.t.balls.length = 0; this.pause(); return this.t;
     },
     pause() { this.t.paused = true; return this; },

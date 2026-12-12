@@ -2,6 +2,15 @@
 const INK = '#14081f';
 // Damage: ball hits scale with impact speed. ~600 px/s = 1× (10 dmg), fast ~1100 ≈ 1.8×, slow ~250 ≈ 0.4×.
 const DMG_UNIT = 10, DMG_REF_SPEED = 600, DMG_MIN_F = 0.4, DMG_MAX_F = 2.5;
+// Kill feel. Kills within KILL_CHAIN_T s of each other chain into a streak; a hit that leaves a monster at -OVERKILL_AT× its max HP (a hard, fast shot) flings the body (CORPSE_DMG units to anything it hits).
+// Each kill fills Bloodlust (+1, +1 more in a streak, +1 more on overkill); full at LUST_MAX = RAMPAGE: RAMPAGE_DMG× damage for RAMPAGE_T s.
+const KILL_CHAIN_T = 1.6, KILL_CALLS = ['', '', 'DOUBLE KILL!', 'TRIPLE KILL!', 'MULTI KILL!', 'MASSACRE!'], OVERKILL_AT = 1.5, CORPSE_SPEED = 520, CORPSE_LIFE = 0.8, CORPSE_DMG = 2;
+const LUST_MAX = 10, RAMPAGE_T = 7, RAMPAGE_DMG = 2;
+// Monster attacks (tome to-do #7). From ATK_FROM floor, ATK_CHANCE of monsters get a job. Every harmful one shows its timer first, and a ball hit during it stops it.
+// Charger: waits above a flipper (ATK_WIND s), then runs at it. Flip as it arrives (pressed within CHARGE_WINDOW s) = SMASHED, flung up the table; arrive at a resting or held-up flipper = you take its damage (it never stuns the flipper: pinball-anatomy's feel contract).
+// Lane thief: walks to a lit top lane, picks at it for THIEF_WIND s, then turns it off. Bumper nest: hides in a bumper; every bumper hit there hurts it (NEST_DMG units); after NEST_WIND s it throws from cover.
+const ATK_FROM = 3, ATK_CHANCE = 0.3, ATK_CD = 7, ATK_WIND = 2.2, CHARGE_SPEED = 300, CHARGE_WINDOW = 0.3, CHARGE_GRACE = 0.12, THIEF_WIND = 2.6, NEST_WIND = 5, NEST_DMG = 0.5;
+const ATK_WARN = { charger: 'CHARGER! FLIP AS IT HITS THE FLIPPER', thief: 'LANE THIEF! HIT IT BEFORE IT STEALS A LIT LANE', nest: 'BUMPER NEST! BUMPER HITS HURT IT' };
 let SETTINGS = { dmgNums: true, hpBars: true, gore: true };
 try { Object.assign(SETTINGS, JSON.parse(localStorage.getItem('dungeonPlungeSettings') || localStorage.getItem('drainCrawlerSettings') || '{}')); } catch (e) {}
 function saveSettings() { try { localStorage.setItem('dungeonPlungeSettings', JSON.stringify(SETTINGS)); } catch (e) {} }
@@ -757,6 +766,7 @@ class PinTable {
     this.balls = []; this.goldEarned = 0; this.kickCharges = 0;
     this.kickL = { enabled: true, flash: 0 }; this.kickR = { enabled: false, flash: 0 }; this.kickC = { enabled: false, flash: 0 }; // kickC: center-drain kickback (Twin Springs in sealed acts)
     this.counters = {}; this.flags = {}; this.buffs = {}; this.floats = []; this.banners = []; this.zaps = [];
+    this.hitStop = 0; this.kills = { n: 0, t: -9, best: 0 }; this.lust = 0; this.corpses = []; this.callout = null; this.pxKick = 0; // the kill feel: freeze frames, streaks, flung bodies, Bloodlust
     this.time = 0; this.tilt = 0; this.tilted = false; this.combo = 0; this.comboT = 0;
     this.won = false; this.over = false; this.lastFired = false;
     this.gravity = 1000; this.flipPower = this.s.flipPower; this.kickPower = 1500;
@@ -771,7 +781,7 @@ class PinTable {
     // Perfect Start (skill shot). First ball of the table: a golf-style 3-press meter (start, set power, stop it in the gold zone as it swings back).
     // Every later ball: hold the plunger and release it inside the narrow gold band. (lane/orbit kinds only if a node asks for them.)
     { this.skill = { kind: node.skill || 'power', lane: 0, band: 0.6, armed: 0, perfects: 0 };
-      this.golf = { done: this.skill.kind !== 'power', phase: 0, pos: 0, power: 0 }; }
+      this.golf = { done: this.skill.kind !== 'power' || (node.type === 'table' && (node.floor || 0) < SIMPLE_FLOORS), phase: 0, pos: 0, power: 0 }; } // simple tables: the plain hold-and-let-go Perfect Start
     this.plunge = { held: false, charge: 0 };
     // HP: floor 0 dies to any hit; by late Act 1 a moderate hit needs two, a fast one still one-shots.
     this.enemyHp = Math.round(4 + 0.8 * (node.floor || 0));
@@ -780,9 +790,9 @@ class PinTable {
     this.relics = run.relics.map(id => RELICS[id]).filter(Boolean);
     (node.mods || []).forEach(m => MODS[m] && MODS[m].apply(this));
     this.build();
-    this.level = 0; this.screenN = 0; this.screenFade = 0; { const ns = PinTable.stackCount(node); if (ns > 1) this.stackSetup(ns); }
-    this.themeSetup(); if (node.bossKind === 'glutton') this.gluttonSetup();
-    if (this.screens) this.screens[0].hatch = this.hatchSpot();
+    this.level = 0; this.screenN = 0; this.screenFade = 0; { const ns = PinTable.stackCount(node); if (node.dunMap) this.dunSetup(); else if (ns > 1) this.stackSetup(ns); } // dunMap: the act-end dungeon (js/dunplay.js)
+    this.themeSetup(); if (node.bossKind === 'glutton' && !this.dun) this.gluttonSetup(); // in a dungeon the boss waits in its lair
+    if (this.screens && !this.dun) this.screens[0].hatch = this.hatchSpot();
     if (this.screens && node.theme === 'defend') { this.swapScreen(this.screens.length - 1); this.screenFade = 0; }
     this.spellSetup(); /* side quest letters onto table parts */
     // Defend starts at the outer defences, on top
@@ -853,11 +863,12 @@ class PinTable {
     const W = this.walls = [], C = this.circles = [];
     const seg = (ax, ay, bx, by, o = {}) => { const s = Object.assign({ ax, ay, bx, by, kind: 'wall', e: 0.4, flash: 0, cool: 0 }, o); W.push(s); return s; };
     const poly = (pts, o) => { for (let i = 0; i < pts.length - 1; i++) seg(pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], o); };
-    seg(20, TH + 40, 20, 240);
+    const DR = this.dun ? this.dunDoors() : {}, [dy0, dy1] = typeof DUN_DOOR !== 'undefined' ? DUN_DOOR : [0, 0], jamb = (x, y) => C.push({ x, y, r: 4, kind: 'post', flash: 0, cool: 0 }); // dungeon side doors: a gap in the wall (js/dunplay.js)
+    if (DR.L) { seg(20, TH + 40, 20, dy1); seg(20, dy0, 20, 240); jamb(20, dy0); jamb(20, dy1); } else seg(20, TH + 40, 20, 240);
     const arc = []; for (let i = 0; i <= 40; i++) { const t = Math.PI + Math.PI * i / 40; arc.push([240 + 220 * Math.cos(t), 240 + 220 * Math.sin(t)]); }
     poly(arc);
-    seg(460, 240, 460, TH + 40);
-    seg(425, TH + 40, 425, 258);
+    if (DR.R) { seg(460, 240, 460, dy0); seg(460, dy1, 460, TH + 40); seg(425, TH + 40, 425, dy1); seg(425, dy0, 425, 258); jamb(425, dy0); jamb(425, dy1); } // the right door crosses the shooter lane
+    else { seg(460, 240, 460, TH + 40); seg(425, TH + 40, 425, 258); }
     seg(425, 800 + EXT, 460, 800 + EXT);
     const gate = seg(425, 258, 460, 224, { oneWay: true, kind: 'gate' });
     { const dx = gate.bx - gate.ax, dy = gate.by - gate.ay, l = Math.hypot(dx, dy); gate.nx = dy / l; gate.ny = -dx / l; if (gate.ny > 0) { gate.nx *= -1; gate.ny *= -1; } }
@@ -999,9 +1010,9 @@ class PinTable {
   stackSense(b) { const S = this.screens[this.level]; if (!S.open || this.level >= this.screens.length - 1 || b.inLane() || b.ramp || b.heldBy || b.captured > 0) return false;
     if (Math.hypot(b.x - S.hatch.x, b.y - S.hatch.y) > 13) return false; this.climb(); return true; }
   // swap the live table for another screen: the screen we leave keeps its pieces, monsters and gore for when we come back
-  goScreen(to, after) { if (this.trans) return; // a level change: freeze, hold the old screen a beat, slide the new one in, hold, then play on (transTick)
+  goScreen(to, after, way) { if (this.trans) return; // way (dungeon): 'U'/'D' slide up or down, 'L'/'R' sideways // a level change: freeze, hold the old screen a beat, slide the new one in, hold, then play on (transTick)
     if (this.noSlide) { this.swapScreen(to); if (after) after(); return; }
-    this.trans = { to, after, t: 0, dir: to > this.level ? 1 : -1, swapped: false }; }
+    this.trans = way ? { to, after, t: 0, dir: way === 'U' || way === 'L' ? 1 : -1, axis: way === 'L' || way === 'R' ? 'x' : 'y', swapped: false } : { to, after, t: 0, dir: to > this.level ? 1 : -1, axis: 'y', swapped: false }; }
   transTick(rdt) { const T = this.trans; T.t += rdt;
     if (!T.swapped && T.t >= SLIDE_HOLD) { T.swapped = true; this.swapScreen(T.to); this.screenFade = 0; if (T.after) T.after(); }
     if (T.t >= SLIDE_HOLD + SLIDE_T + SLIDE_AFTER) this.trans = null; }
@@ -1015,14 +1026,14 @@ class PinTable {
     const cp = (src, dst) => { if (dst.width !== src.width || dst.height !== src.height) { dst.width = src.width; dst.height = src.height; } const x = dst.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, dst.width, dst.height); x.drawImage(src, 0, 0); return dst; };
     if (!T.swapped) { T.snap2d = cp(cv, T.snap2d || document.createElement('canvas')); return; }
     const k = this.slideK(); if (k >= 1 || !T.snap2d) return; const tmp = cp(cv, this.slideTmp || (this.slideTmp = document.createElement('canvas')));
-    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, H); c.drawImage(T.snap2d, 0, Math.round(T.dir * H * k)); c.drawImage(tmp, 0, Math.round(-T.dir * H * (1 - k))); c.restore(); }
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, H); if (T.axis === 'x') { c.drawImage(T.snap2d, Math.round(T.dir * W * k), 0); c.drawImage(tmp, Math.round(-T.dir * W * (1 - k)), 0); } else { c.drawImage(T.snap2d, 0, Math.round(T.dir * H * k)); c.drawImage(tmp, 0, Math.round(-T.dir * H * (1 - k))); } c.restore(); }
   swapScreen(to) { const KEYS = ['walls', 'circles', 'banks', 'lanes', 'spinners', 'saucers', 'hazards', 'ramps', 'rampDefs', 'whirls', 'enemies', 'dying', 'shots', 'splats', 'blood', 'mudSplats', 'pieces', 'allies', 'caravan', 'tide', 'waves', 'looseShells'];
     const cur = this.screens[this.level], nxt = this.screens[to]; cur.stash = {}; for (const k of KEYS) cur.stash[k] = this[k];
     const fl = this.flippers, ext0 = EXT; cur.ups = fl.slice(2); // the two main flippers travel with you (curses, held buttons); upper flippers belong to their table
     this.level = to; this.L = LAYOUTS[nxt.key]; this.layoutKey = nxt.key; EXT = feat('tallTables') && this.L.extend || 0; TH = 840 + EXT;
     if (nxt.stash) { for (const k of KEYS) this[k] = nxt.stash[k]; this.low = (this.L.low || 0) + EXT; }
     else { const orb = this.orbit; this.enemies = []; this.dying = []; this.shots = []; this.splats = []; this.blood = []; this.mudSplats = []; this.pieces = []; this.allies = []; this.caravan = null; this.tide = null;
-      this.build(); nxt.ups = this.flippers.slice(2); this.orbit = orb; this.flippers = [fl[0], fl[1], ...nxt.ups]; fl[0].py = fl[1].py = 712 + this.low; this.themeSetup(); nxt.hatch = this.hatchSpot(); }
+      this.build(); nxt.ups = this.flippers.slice(2); this.orbit = orb; this.flippers = [fl[0], fl[1], ...nxt.ups]; fl[0].py = fl[1].py = 712 + this.low; this.themeSetup(); nxt.hatch = this.dun ? this.dunHatch() : this.hatchSpot(); }
     fl[0].py = fl[1].py = 712 + this.low; for (const f of nxt.ups || []) f.pressed = fl[f.side > 0 ? 0 : 1].pressed; this.flippers = [fl[0], fl[1], ...(nxt.ups || [])];
     if (EXT !== ext0) { for (const b of this.balls) if (b.inLane()) b.y += EXT - ext0; if (this.cv && this.onResize) this.resize(); } // a taller or shorter table: the waiting ball and the canvas follow
     nxt.stash = null; this.bgCache = null; this.hudBuilt = false; /* the side panel names the table you are on */ this.screenN++; this.screenFade = 0.35;
@@ -1057,7 +1068,7 @@ class PinTable {
       const dx = G.x - b.x, dy = G.y + G.r * 0.4 - b.y, d = Math.hypot(dx, dy); if (d < 170 && d > 1) { const k = GLUT_PULL * (1 - d / 170) * dt / d; b.vx += dx * k; b.vy += dy * k; } }
     const ch = this.chapters.find(c => c.kind === 'glutton'); if (ch && ch.got >= ch.n) { // beaten: it bursts and gives back what it ate
       G.dead = true; this.reserve += G.eaten; if (G.eaten) this.float('+' + G.eaten + ' BALL' + (G.eaten > 1 ? 'S' : '') + ' BACK', G.x, G.y + G.r + 20, '#fff'); G.eaten = 0;
-      this.banner('THE GLUTTON BURSTS!'); this.bumpRings.push({ x: G.x, y: G.y, r: G.r, life: 0.8, col: '#ff4a6a' }); if (SETTINGS.gore) this.spurt(G.x, G.y, 30, null); else this.puff(G.x, G.y, 12); }
+      this.banner('THE GLUTTON BURSTS!'); this.bumpRings.push({ x: G.x, y: G.y, r: G.r, life: 0.8, col: '#ff4a6a' }); if (SETTINGS.gore) { this.gib({ x: G.x, y: G.y, r: G.r, ky: 1, gore: 'glutton' }, null, 1.5); this.bossFinale(); } else this.puff(G.x, G.y, 12); }
   }
   collideGlutton(b) { const G = this.glut; if (G.dead || b.inLane() || b.ramp || b.heldBy) return false;
     const dx = b.x - G.x, dy = b.y - G.y, rr = G.r + BR, d = Math.hypot(dx, dy); if (d >= rr || d === 0) return false;
@@ -1115,7 +1126,8 @@ class PinTable {
     if (!this.lastFired && this.isLast()) { this.lastFired = true; this.banner('LAST STAND ×1.5'); this.fire('onLastBall'); }
   }
   drain(b) {
-    if (this.level > 0 && !this.over && !this.balls.some(x => x !== b && !x.inLane())) { this.fallDown(b); return; } // an upper screen: fall to the one below
+    if (this.dun) { if (this.dunFall(b)) return; } // dungeon: a room below catches the ball
+    else if (this.level > 0 && !this.over && !this.balls.some(x => x !== b && !x.inLane())) { this.fallDown(b); return; } // an upper screen: fall to the one below
     const i = this.balls.indexOf(b); if (i < 0) return; this.balls.splice(i, 1);
     if (this.over) return;
     if (this.time < this.saveUntil && !this.tilted) { this.addBallToLane(true); this.banner('BALL SAVED'); return; }
@@ -1144,6 +1156,7 @@ class PinTable {
     const win = this.won && this.run.hp > 0; this.sfx(win ? 'win' : 'lose', 0.9);
     const info = { win, dead: this.run.hp <= 0, score: this.score, target: this.target, unused: this.reserve + (this.balls.length > 0 ? 1 : 0), gold: this.goldEarned, kills: this.enemyKills, chapter: this.chapter, chapters: this.chapters.length, glory: 0, quick: this.quickUsed, perfects: this.skill ? this.skill.perfects : 0, peakMult: this.peakMult || 0, peakBalls: this.peakBalls || 0, notes: [] };
     this.s.balls = info.unused; // the pouch carries over
+    if (this.extraBalls) info.notes.push(`⚪ Extra ball${this.extraBalls > 1 ? 's' : ''} from run score: +${this.extraBalls}`);
     if (win) {
       // glory gold: points scored after the quest is complete
       info.glory = Math.floor((this.score - this.wonScore) / (this.target / 10)); info.gold += info.glory;
@@ -1161,21 +1174,22 @@ class PinTable {
     let f = this.multTotal();
     for (const r of this.relics) if (r.scoreMult) f *= r.scoreMult(this, kind, ball) || 1;
     if (this.isLast()) f *= 1.5;
-    if (this.level) f *= 1 + SCREEN_MULT * this.level; // higher screens pay more
+    if (this.level && !this.dun) f *= 1 + SCREEN_MULT * this.level; // higher screens pay more
     if (this.wiz && this.wiz.full && this.wiz.t > 0) f *= 2;
     if (this.buffs.golden > 0) f *= 2;
     if (this.buffs.frenzy > 0) f *= 10;
     if (this.buffs.overdrive > 0) f *= 3;
     if (kind === 'bumper' && this.buffs.juice > 0) f *= 3;
     const pts = Math.round(base * f);
-    this.score += pts;
+    const run0 = (this.run.score || 0) + this.score; this.score += pts;
+    if (!this.node.lab) { const n = Math.floor((run0 + pts) / EXTRA_BALL_EVERY) - Math.floor(run0 / EXTRA_BALL_EVERY); if (n > 0) { this.reserve += n; this.extraBalls = (this.extraBalls || 0) + n; this.banner(n > 1 ? n + ' EXTRA BALLS!' : 'EXTRA BALL!'); this.sfx('win', 0.6); } } // lab and co-op battles have no run score
     this.combo = this.comboT > 0 ? this.combo + 1 : 0; this.comboT = 0.7;
     if (x !== undefined) this.float(fmt(pts), x, y, kind === 'enemy' ? '#f66' : '#fff');
     this.progress('score', 0);
     return pts;
   }
   sfx(ev, power, x) { if (window.gameSfx) gameSfx(ev, power, x); } // ev: an id from SOUND_EVENTS (js/sound.js), power 0..1. The editor has no sound files, so it stays quiet
-  hit(kind, base, x, y, ball, amount = 1) { this.sfx(kind === 'core' || kind === 'vault' ? 'piece' : kind, ball ? 0.35 + Math.hypot(ball.vx, ball.vy) / 2800 : 0.7, ball ? ball.x : x); if (this.screens) this.stackCharge(amount); const p = this.award(kind, base, x, y, ball); this.progress(kind, amount); this.fire('onHit', kind, ball); return p; }
+  hit(kind, base, x, y, ball, amount = 1) { this.sfx(kind === 'core' || kind === 'vault' ? 'piece' : kind, ball ? 0.35 + Math.hypot(ball.vx, ball.vy) / 2800 : 0.7, ball ? ball.x : x); if (this.screens && !this.dun) this.stackCharge(amount); const p = this.award(kind, base, x, y, ball); this.progress(kind, amount); this.fire('onHit', kind, ball); return p; }
   speedBonus(c) { // the faster an objective falls, the more it pays
     const took = this.time - (this.chapterT || 0); this.chapterT = this.time;
     const par = c.kind === 'score' ? SPEED_PAR[2] : SPEED_PAR[0] + SPEED_PAR[1] * c.n, fast = 1 - took / par; if (fast <= 0) return;
@@ -1196,8 +1210,10 @@ class PinTable {
       c.got = c.n; this.chapter++; this.speedBonus(c);
       if (this.chapter >= this.chapters.length) {
         if (this.node.theme === 'defend' && this.screens && !this.pushedBack) { const p = this.award('held', Math.round((this.target || 20000) * HELD_BONUS[0]), 222, 300); this.addGold(HELD_BONUS[1]); this.banner(`HELD THE LINE! +${p.toLocaleString()} · +${HELD_BONUS[1]} GOLD`); } // never pushed back from the top
-        this.won = true; this.wonScore = this.score; this.wonAt = this.time;
-        this.banners.length = 0; this.banner('MAIN QUEST COMPLETE! ESCAPE: C'); /* clears queued banners so nothing hides it; the pixel view also shows a big Quick Escape countdown panel */
+        this.won = true; this.wonScore = this.score; this.wonAt = this.time; if (this.node.type === 'boss') this.bossFinale();
+        this.banners.length = 0; this.banner('MAIN QUEST COMPLETE! ESCAPE: C');
+        if (!this.noWin && window.winScreen && feat('winScreen')) { this.paused = true; requestAnimationFrame(() => winScreen(this)); } // freeze now; the screen opens once this hit has finished counting (js/winscreen.js)
+        /* clears queued banners so nothing hides it; the pixel view also shows a big Quick Escape countdown panel */
       } else { this.tideBack(220); this.banner('CHAPTER ' + this.chapter + ' COMPLETE'); this.banner('Chapter ' + (this.chapter + 1) + ': ' + this.chapters[this.chapter].label); this.addGold(3); }
     }
     }
@@ -1352,6 +1368,7 @@ class PinTable {
       windup: (fast ? 3.5 : 5) + 3 * ease, aim: 0,
       r, burn: 0, burnTick: 0, poison: 0, poisonTick: 2, frozen: 0, flash: 0, t: Math.random() * 6, icon: this.Z.enemy.icon });
     const ne = this.enemies[this.enemies.length - 1];
+    { const pool = LAND_FOES[this.node.zone]; ne.kind = pool ? pool[Math.floor(Math.random() * pool.length)] : this.Z.enemy.kind || 'goblin'; ne.gore = ne.kind; ne.icon = FOE_ICON[ne.kind] || ne.icon; } // a mix of monsters per land
     { const mix = this.node.zone === 'coast' ? COAST_MIX : this.node.theme === 'tide' ? TIDE_MIX : null, fl = this.node.floor || 0, rr = Math.random(); // the shore's own monsters
       if (mix && rr < mix[0]) { ne.clam = true; ne.openK = 0; ne.speed *= CLAM_SPEED; ne.hops = 0;
         if (!this.clamWarned) { this.clamWarned = true; this.banner('GIANT CLAM! HIT IT WHILE ITS SHELL IS OPEN'); } return; }
@@ -1367,6 +1384,43 @@ class PinTable {
       if (hag ? Math.random() < HAG_WITCH_CHANCE : (this.run.act || 1) >= SHRINK_FROM_ACT && Math.random() < SHRINK_CHANCE) { ne.witch = true; ne.wither = hag;
         if (hag && !this.witherWarned) { this.witherWarned = true; this.banner('THE COVEN! EACH SPELL THAT LANDS SHRINKS YOU FOR GOOD'); }
         else if (!hag && !this.witchWarned) { this.witchWarned = true; this.banner('SHRINK-WITCH! BLOCK HER SPELLS WITH THE BALL'); } } }
+    if (!ne.catcher && !ne.hexer && !ne.witch && !rd && (this.node.floor || 0) >= ATK_FROM && Math.random() < ATK_CHANCE) { // a monster with a job (monster attacks)
+      const jobs = ['charger']; if (this.lanes.length) jobs.push('thief'); if (this.circles.some(c => c.kind === 'bumper')) jobs.push('nest');
+      ne.role = jobs[Math.floor(Math.random() * jobs.length)]; ne.roleCd = this.time + 1.5 + Math.random() * 2;
+      this.roleWarned = this.roleWarned || {}; if (!this.roleWarned[ne.role]) { this.roleWarned[ne.role] = true; this.banner(ATK_WARN[ne.role]); } }
+  }
+  roleStart(e) { // pick the job's target and walk there
+    if (e.role === 'charger') { const i = Math.random() < 0.5 ? 0 : 1, f = this.flippers[i]; e.tf = i; e.tx = Math.max(60, Math.min(385, f.px + f.side * 40)); e.ty = f.py - 210; }
+    else if (e.role === 'thief') { const lit = this.lanes.filter(l => l.lit); if (!lit.length) return false; e.tl = lit[Math.floor(Math.random() * lit.length)]; e.tx = e.tl.x; e.ty = e.tl.y + 44; }
+    else if (e.role === 'nest') { const bs = this.circles.filter(c => c.kind === 'bumper' && !this.enemies.some(o => o !== e && o.nest === c && o.rs)); if (!bs.length) return false; e.nest = bs[Math.floor(Math.random() * bs.length)]; e.tx = e.nest.x; e.ty = e.nest.y - e.nest.r * 0.55; }
+    else return false;
+    e.rs = 'go'; e.goT = 0; return true;
+  }
+  roleEnd(e, cd = ATK_CD) { e.rs = null; e.roleCd = this.time + cd; e.touchT = 0; e.state = 'run'; e.y0 = Math.max(150, Math.min(560 + EXT, e.y)); e.dir = Math.random() < 0.5 ? 1 : -1; e.stopX = 60 + Math.random() * 325; if ((e.dir > 0) !== (e.stopX > e.x)) e.dir *= -1; }
+  roleTick(e, dt) { // runs a monster's job; true = it is busy with it this frame
+    if (!e.rs) { if (e.state !== 'run' || e.ramp || e.board || this.time < e.roleCd) return false; if (!this.roleStart(e)) { e.roleCd = this.time + 3; return false; } }
+    if (e.frozen > 0) return true; // frozen: holds still, its timer paused
+    if (e.rs === 'go') { e.goT += dt; const dx = e.tx - e.x, dy = e.ty - e.y0, d = Math.hypot(dx, dy), v = e.speed * 1.3 * dt;
+      if (d > v && e.goT < 6) { e.x += dx / d * v; e.y0 += dy / d * v; e.y = e.y0 + Math.abs(Math.sin(e.t * 9)) * -4; e.dir = dx >= 0 ? 1 : -1; return true; }
+      if (e.goT >= 6) { this.roleEnd(e, 3); return true; }
+      e.x = e.tx; e.y = e.y0 = e.ty; e.rs = e.role === 'nest' ? 'hide' : 'wind'; e.windT = e.windMax = e.role === 'thief' ? THIEF_WIND : e.role === 'nest' ? NEST_WIND : ATK_WIND;
+      if (e.role === 'nest') { e.nest.flash = 0.2; this.bumpRings.push({ x: e.nest.x, y: e.nest.y, r: e.nest.r, life: 0.4, col: '#ff7ad8' }); this.float('NESTING', e.x, e.y - e.r - 24, '#ff7ad8'); }
+      return true; }
+    if (e.rs === 'wind' || e.rs === 'hide') { e.windT -= dt; if (e.rs === 'wind') e.y = e.y0 + (e.windT < 0.8 ? (Math.random() - 0.5) * 3 : 0); if (e.windT > 0) return true;
+      if (e.role === 'charger') { e.rs = 'dash'; e.dashT = 0; this.float('CHARGE!', e.x, e.y - e.r - 26, '#ff5a3c'); this.sfx('nudge', 0.6); return true; }
+      if (e.role === 'thief') { const l = e.tl; if (l && l.lit) { l.lit = false; this.float('LANE STOLEN!', l.x, l.y + 24, '#ff7ad8'); this.bumpRings.push({ x: l.x, y: l.y, r: 14, life: 0.4, col: '#ff7ad8' }); this.sfx('hurt', 0.35); } this.roleEnd(e); return true; }
+      if (e.role === 'nest') { const tx = 222, ty = 800 + EXT, d = Math.hypot(tx - e.x, ty - e.y) || 1; this.shots.push({ x: e.x, y: e.y, vx: (tx - e.x) / d * 240, vy: (ty - e.y) / d * 240, dmg: e.dmg, life: 8 }); e.throwT = this.time; this.float('AMBUSH!', e.x, e.y - e.r - 26, '#ff7ad8'); this.roleEnd(e); return true; } }
+    if (e.rs === 'dash') { e.dashT += dt; const f = this.flippers[e.tf], L = this.flen(f), mx = f.px + f.side * Math.cos(f.a) * L * 0.55, my = f.py + Math.sin(f.a) * L * 0.55;
+      const dx = mx - e.x, dy = my - e.y, d = Math.hypot(dx, dy) || 1, v = Math.min(d, CHARGE_SPEED * dt); e.x += dx / d * v; e.y += dy / d * v; e.y0 = e.y; e.dir = dx >= 0 ? 1 : -1;
+      const [cx, cy] = segClosest(e.x, e.y, f.px, f.py, f.px + f.side * Math.cos(f.a) * L, f.py + Math.sin(f.a) * L);
+      if (Math.hypot(e.x - cx, e.y - cy) < e.r + 5 || d < 6) { if (!e.touchT) e.touchT = this.time;
+        if (this.time - (f.upT ?? -9) < CHARGE_WINDOW && !this.tilted && !(f.stunT > this.time)) { // flipped right on time: smashed up the table
+          this.float('SMASHED!', e.x, e.y - e.r - 30, '#ffd84a'); this.roleEnd(e); this.damageEnemy(e, (e.hp + e.maxHp * 2) / (DMG_UNIT * (this.dmgMult || 1)) + 0.5, null, 'corpse', { x: f.side * 0.35, y: -0.94 }); return true; }
+        if (this.time - e.touchT > CHARGE_GRACE) { this.hurt(e.dmg, 'charger'); this.float('RAMMED!', f.px + f.side * 30, f.py - 30, '#ff5a3c'); this.shake = Math.max(this.shake, 0.3);
+          e.y -= 70; this.roleEnd(e); return true; } }
+      if (e.dashT > 3) this.roleEnd(e, 3);
+      return true; }
+    return false;
   }
   crabTick(e, dt) { // claw swings on a timer; a bare crab heads for its loose shell
     if (e.shellT > 0) e.shellT -= dt; e.swingK = e.swingT > this.time ? Math.sin((1 - (e.swingT - this.time) / CRAB_SWING_T) * Math.PI) : 0;
@@ -1418,14 +1472,24 @@ class PinTable {
         if (z > 12 && dy < 14 && q.x > 40 && q.x < 405 && (!best || dy < best.dy)) best = { rp, s, x: q.x + z * 0.9, dy }; } }
     if (best) { e.board = best; e.stopX = best.x; e.dir = best.x > e.x ? 1 : -1; }
   }
-  gib(e, ball) { // gore death: chunks fly along the hit, blood fountains and the floor gets painted
-    const kx = e.kx || 0, ky = e.ky || -1;
-    for (let i = 0; i < 9; i++) { const a = Math.atan2(ky, kx) + (Math.random() - 0.5) * 2.4, v = 90 + Math.random() * 200;
-      this.mudAir.push({ x: e.x, y: e.y, z: e.r * 0.5, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.6, vz: 140 + Math.random() * 220, s: e.r * (0.18 + Math.random() * 0.16), spin: Math.random() * 6, vs: (Math.random() - 0.5) * 20, chunk: true, col: ['#8e1219', '#c8141f', '#e3a898', '#5a0a10'][i % 4], splat: false }); }
-    this.spurt(e.x, e.y, 36, ball); this.spurt(e.x, e.y - e.r * 0.5, 14, null);
-    for (let i = 0; i < 4; i++) { const d = e.r * (0.6 + Math.random() * 1.6), a = Math.atan2(ky, kx) + (Math.random() - 0.5) * 1.6; this.splats.push({ x: e.x + Math.cos(a) * d, y: e.y + Math.sin(a) * d * 0.7, r: e.r * (0.25 + Math.random() * 0.35), life: GORE_LIFE, born: this.time, seed: Math.random() * 1000 }); }
+  goreOf(e) { return GORE[e && (e.witch || e.hexer || e.wither) ? 'witch' : e && e.gore || this.Z.enemy.kind || 'goblin'] || GORE.goblin; }
+  gib(e, ball, big = 1) { // gore death, its own for each kind of monster (GORE): chunks fly along the hit, blood fountains, the floor gets painted
+    const G = this.goreOf(e), kx = e.kx || 0, ky = e.ky || -1, sp = (G.spray || 1) * big, piece = (col, s, up) => { const a = Math.atan2(ky, kx) + (Math.random() - 0.5) * 2.6, v = (90 + Math.random() * 220) * Math.sqrt(big);
+      this.mudAir.push({ x: e.x, y: e.y, z: e.r * 0.5, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.6, vz: (140 + Math.random() * 220) * up, s, spin: Math.random() * 6, vs: (Math.random() - 0.5) * 20, chunk: true, col, splat: false }); };
+    for (let i = 0; i < Math.round(G.n * big); i++) piece(G.chunks[i % G.chunks.length], e.r * (0.16 + Math.random() * 0.18), 1);
+    for (const x of G.extra || []) for (let i = 0; i < Math.ceil(x.n * big); i++) piece(x.col, e.r * x.s * (0.8 + Math.random() * 0.4), 1.4);
+    this.spurt(e.x, e.y, Math.round(36 * sp), ball, G.blood); this.spurt(e.x, e.y - e.r * 0.5, Math.round(14 * sp), null, G.blood);
+    for (let i = 0; i < Math.round(4 * sp); i++) { const d = e.r * (0.6 + Math.random() * 1.8 * Math.sqrt(big)), a = Math.atan2(ky, kx) + (Math.random() - 0.5) * 1.8; this.splats.push({ x: e.x + Math.cos(a) * d, y: e.y + Math.sin(a) * d * 0.7, r: e.r * (0.25 + Math.random() * 0.35), life: GORE_LIFE, born: this.time, seed: Math.random() * 1000, col: G.blood }); }
     while (this.splats.length > GORE_MAX) this.splats.shift();
-    this.bumpRings.push({ x: e.x, y: e.y, r: e.r * 1.2, life: 0.35, col: '#c8141f' }); this.shake = Math.max(this.shake, 0.18);
+    this.bumpRings.push({ x: e.x, y: e.y, r: e.r * 1.2 * big, life: 0.35, col: G.blood[2] }); this.shake = Math.max(this.shake, 0.18 * Math.min(2.5, big));
+  }
+  // a boss battle won: every monster still standing bursts at once and blood rains across the table
+  bossFinale() {
+    if (!SETTINGS.gore) return; const G = this.goreOf(null);
+    for (const e of this.enemies) if (!e.dead) { e.dead = true; this.enemyKills++; this.gib(e, null, GORE_BOSS); this.splats.push({ x: e.x, y: e.y + e.r * 0.4, r: e.r * 2.2, life: GORE_LIFE * 2, born: this.time, seed: Math.random() * 1000, col: this.goreOf(e).blood }); }
+    for (let i = 0; i < 14; i++) { const x = 60 + Math.random() * 325, y = 140 + Math.random() * 420; this.spurt(x, y, 10, null, G.blood); this.splats.push({ x, y, r: 6 + Math.random() * 14, life: GORE_LIFE * 2, born: this.time, seed: Math.random() * 1000, col: G.blood }); }
+    while (this.splats.length > GORE_MAX * 2) this.splats.shift();
+    this.shake = Math.max(this.shake, 0.6);
   }
   puff(x, y, n) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = 20 + Math.random() * 50; this.mudAir.push({ x, y, z: 1, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.5, vz: 40 + Math.random() * 60, s: 1.4 + Math.random(), spin: 0, vs: 0, col: 'rgba(235,228,210,0.85)', splat: false }); } }
   // Hand-animated feel: every monster pose is built here and drawn "on twos" (poses step 12 times a second, like drawn frames), with a slight
@@ -1472,7 +1536,7 @@ class PinTable {
     if (e.hitT > 0) drawImpact(c, e);
     c.translate(e.x + P.dx, fy + P.dy); c.scale(P.sx, P.sy); c.translate(0, -r * 0.8); c.rotate(P.rot); c.translate(-e.x, -e.y);
     const keep = e.flash; if (e.state === 'dead') e.flash = Math.floor(e.dieT * 16) % 2 ? 0.1 : 0;
-    drawMonster(c, e, this.Z.enemy.kind || 'goblin'); e.flash = keep;
+    drawMonster(c, e, e.kind || this.Z.enemy.kind || 'goblin'); e.flash = keep;
     if (e.catcher && e.state !== 'dead') { const [fx, fy] = this.catchFace(e), sx = e.x + fx * e.r * 0.9, sy = e.y + fy * e.r * 0.6, ready = !(e.catchCd > this.time); c.save(); c.translate(sx, sy); c.rotate(Math.atan2(fy, fx) - Math.PI / 2);
       c.fillStyle = ready ? '#9aa6b6' : '#5a6270'; c.strokeStyle = INK; c.lineWidth = 2; c.beginPath(); c.moveTo(-e.r * 0.7, -3); c.lineTo(e.r * 0.7, -3); c.lineTo(e.r * 0.55, 5); c.lineTo(0, 9); c.lineTo(-e.r * 0.55, 5); c.closePath(); c.fill(); c.stroke();
       c.fillStyle = '#e8b04a'; c.fillRect(-1.5, -2, 3, 9); c.restore(); }
@@ -1575,21 +1639,51 @@ class PinTable {
     if (this.slowHeavy) f = Math.max(f, DMG_MAX_F + DMG_MIN_F - f); // Millstone: slow hits land as hard as fast ones
     return Math.max(1, Math.round(DMG_UNIT * this.s.damage * f * this.dmgMult));
   }
-  spurt(x, y, n, ball) {
-    const bx = ball ? ball.vx : 0, by = ball ? ball.vy : 0, bs = Math.hypot(bx, by) || 1;
+  spurt(x, y, n, ball, col) {
+    const bx = ball ? ball.vx : 0, by = ball ? ball.vy : 0, bs = Math.hypot(bx, by) || 1; col = col || this.goreOf(null).blood;
     for (let i = 0; i < n; i++) { const a = Math.random() * 6.3, sp = 60 + Math.random() * 180;
-      this.blood.push({ x, y, vx: Math.cos(a) * sp + bx / bs * 120, vy: Math.sin(a) * sp - 120 + by / bs * 60, life: 0.35 + Math.random() * 0.35, s: 1.8 + Math.random() * 2.6 }); }
-    if (this.blood.length > 220) this.blood.splice(0, this.blood.length - 220);
+      this.blood.push({ x, y, vx: Math.cos(a) * sp + bx / bs * 120, vy: Math.sin(a) * sp - 120 + by / bs * 60, life: 0.35 + Math.random() * 0.35, s: 1.8 + Math.random() * 2.6, col }); }
+    if (this.blood.length > 400) this.blood.splice(0, this.blood.length - 400);
   }
-  damageEnemy(e, dmg, ball, source) {
+  onKill(e, over) { // every kill: a freeze frame, the streak call-out, an overkill launches the body, and the Bloodlust meter fills
+    const k = this.kills; k.n = this.time - k.t < KILL_CHAIN_T ? k.n + 1 : 1; k.t = this.time; k.best = Math.max(k.best, k.n);
+    this.hitStop = Math.max(this.hitStop, k.n >= 3 ? 0.11 : over ? 0.08 : 0.045);
+    this.pxKick = Math.max(this.pxKick, over ? 3.5 : 1.5 + Math.min(3, k.n * 0.7)); this.shake = Math.max(this.shake, 0.12 + Math.min(0.3, k.n * 0.06));
+    if (k.n >= 2) {
+      const call = KILL_CALLS[Math.min(k.n, KILL_CALLS.length - 1)] + (k.n >= KILL_CALLS.length ? ' ×' + k.n : '');
+      this.callout = { text: call, col: k.n >= 4 ? '#ff3a3a' : k.n === 3 ? '#ff8a2a' : '#ffd84a', life: 1.1, max: 1.1, size: Math.min(4, k.n) };
+      this.award('enemy', this.s.enemy * 0.5 * k.n, e.x, e.y - 44); this.sfx('enemy', Math.min(1, 0.5 + k.n * 0.12), e.x);
+    }
+    if (over) {
+      if (k.n < 2) this.callout = { text: 'OVERKILL!', col: '#ff5a3c', life: 0.9, max: 0.9, size: 2 };
+      const kx = e.kx ?? 0, ky = e.ky ?? -1, sp = Math.hypot(kx, ky) || 1, G = this.goreOf(e);
+      this.corpses.push({ x: e.x, y: e.y, vx: kx / sp * CORPSE_SPEED, vy: (sp > 0.01 ? ky : -1) / sp * CORPSE_SPEED, r: Math.max(8, e.r * 0.7), life: CORPSE_LIFE, spin: 0, hit: [e], col: (G.blood || ['#7a0a10', '#a01018', '#c8141f'])[2], skin: e.col || '#6a8a3a' });
+    }
+    if (!(this.buffs.rampage > 0)) { this.lust = Math.min(LUST_MAX, this.lust + 1 + (k.n >= 2 ? 1 : 0) + (over ? 1 : 0));
+      if (this.lust >= LUST_MAX) { this.lust = 0; this.buffs.rampage = RAMPAGE_T; this.banner('RAMPAGE! DOUBLE DAMAGE'); this.shake = Math.max(this.shake, 0.45); this.pxKick = 5; this.sfx('multiball', 0.9); } }
+  }
+  corpseTick(dt) { // overkilled bodies fly along the hit and bowl into other monsters
+    for (const c of this.corpses) {
+      c.life -= dt; c.x += c.vx * dt; c.y += c.vy * dt; c.vx *= 1 - dt * 1.2; c.vy *= 1 - dt * 1.2; c.spin += dt * 16;
+      if (c.x < 24 || c.x > TW - 56) { c.vx = -c.vx; c.x = Math.max(24, Math.min(TW - 56, c.x)); } if (c.y < 40) { c.vy = Math.abs(c.vy); c.y = 40; }
+      if (SETTINGS.gore && Math.random() < dt * 30) this.blood.push({ x: c.x, y: c.y, vx: (Math.random() - 0.5) * 60, vy: (Math.random() - 0.5) * 60, life: 0.4, s: 2 + Math.random() * 2, col: [c.col, c.col, c.col] });
+      const sp = Math.hypot(c.vx, c.vy) || 1;
+      for (const o of this.enemies) if (!o.dead && !c.hit.includes(o) && Math.hypot(o.x - c.x, o.y - c.y) < o.r + c.r) {
+        c.hit.push(o); this.float('BOWLED!', o.x, o.y - o.r - 34, '#ffb03a'); this.damageEnemy(o, CORPSE_DMG, null, 'corpse', { x: c.vx / sp, y: c.vy / sp }); c.vx *= 0.75; c.vy *= 0.75; }
+    }
+    if (this.corpses.length) this.corpses = this.corpses.filter(c => c.life > 0);
+  }
+  damageEnemy(e, dmg, ball, source, dir) {
     if (e.dead) return;
     if (e.clam && (e.openK || 0) < 0.5 && source !== 'burn' && source !== 'poison') return this.clamBlock(e, ball, source);
     if (source === 'ball') this.sfx('monsterHit', ball ? 0.3 + Math.hypot(ball.vx, ball.vy) / 2200 : 0.6, e.x); else dmg = Math.round(dmg * DMG_UNIT * this.dmgMult);
     if (this.wiz && this.wiz.t > 0) dmg *= this.wiz.full ? 2 : 1.5; // wizard mode
-    e.hp -= dmg; e.flash = 0.15; e.hitT = 0.4; if (e.hp > 0 && !SETTINGS.gore) this.puff(e.x, e.y - e.r * 0.3, 3); e.hitBig = dmg >= DMG_UNIT * 1.6 || dmg >= e.maxHp;
-    { const bv = ball ? Math.hypot(ball.vx, ball.vy) : 0; e.kx = bv ? ball.vx / bv : 0; e.ky = bv ? ball.vy / bv : -1;
+    if (this.buffs.rampage > 0) dmg = Math.round(dmg * RAMPAGE_DMG); // Bloodlust full: every hit lands double
+    e.hp -= dmg;
+    if ((e.rs === 'wind' || e.rs === 'dash') && source !== 'corpse' || e.rs === 'go' && source === 'ball') { if (e.hp > 0) this.float('STOPPED!', e.x, e.y - e.r - 40, '#9af0a8'); this.roleEnd(e); } // hit while it winds up: the attack is off e.flash = 0.15; e.hitT = 0.4; if (e.hp > 0 && !SETTINGS.gore) this.puff(e.x, e.y - e.r * 0.3, 3); e.hitBig = dmg >= DMG_UNIT * 1.6 || dmg >= e.maxHp;
+    { const bv = ball ? Math.hypot(ball.vx, ball.vy) : 0; e.kx = bv ? ball.vx / bv : dir ? dir.x : 0; e.ky = bv ? ball.vy / bv : dir ? dir.y : -1;
       if (ball) { e.x = Math.max(30, Math.min(415, e.x + e.kx * (e.hitBig ? 14 : 8))); e.y0 = (e.y0 ?? e.y) + e.ky * (e.hitBig ? 8 : 4); if (this.L.road) e.y0 = Math.max(this.L.road[0], Math.min(this.L.road[1], e.y0)); } }
-    if (SETTINGS.gore) this.spurt(e.x, e.y, Math.min(14, 3 + dmg / 3), ball);
+    if (SETTINGS.gore) this.spurt(e.x, e.y, Math.min(14, 3 + dmg / 3), ball, this.goreOf(e).blood);
     if (SETTINGS.dmgNums) { const big = dmg >= e.maxHp || dmg >= DMG_UNIT * 1.6, weak = source === 'ball' && dmg < DMG_UNIT * 0.7;
       this.dmgFloats.push({ text: String(dmg), x: e.x + (Math.random() - 0.5) * 14, y: e.y - e.r - 6, life: 0.9, col: weak ? '#c9c2d8' : big ? '#ff5a3c' : '#ffd84a', size: weak ? 15 : big ? 26 : 19 }); }
     if (source === 'ball') {
@@ -1613,11 +1707,12 @@ class PinTable {
       e.dead = true; this.enemyKills++; if (this.tide) this.tideBack(20);
       if (SETTINGS.gore) this.gib(e, ball); // bursts apart in chunks and a fountain of blood
       else this.dying.push({ ...e, dead: false, state: 'dead', dieT: 0, hitT: 0, flash: 0, frozen: 0, vx: (e.kx || 0) * 150, vy: (e.ky || -1) * 150, dir: (e.kx || 1) < 0 ? -1 : 1 }); // no gore: tumbles away and goes poof
-      if (SETTINGS.gore) { this.spurt(e.x, e.y, 22, ball); this.splats.push({ x: e.x, y: e.y + e.r * 0.4, r: e.r * 1.4, life: GORE_LIFE, born: this.time, seed: Math.random() * 1000 });
-        for (let i = 0; i < 5 + Math.floor(Math.random() * 4); i++) { const a = Math.random() * 6.283, d = e.r * (0.8 + Math.random() * 2.2); this.splats.push({ x: e.x + Math.cos(a) * d, y: e.y + Math.sin(a) * d * 0.7, r: 2, life: GORE_LIFE, born: this.time, seed: Math.random() * 1000, gib: true, bone: Math.random() < 0.4 }); } // bits of it, left where they land
+      if (SETTINGS.gore) { const GB = this.goreOf(e).blood; this.spurt(e.x, e.y, 22, ball, GB); this.splats.push({ x: e.x, y: e.y + e.r * 0.4, r: e.r * 1.4, life: GORE_LIFE, born: this.time, seed: Math.random() * 1000, col: GB });
+        for (let i = 0; i < 5 + Math.floor(Math.random() * 4); i++) { const a = Math.random() * 6.283, d = e.r * (0.8 + Math.random() * 2.2); this.splats.push({ x: e.x + Math.cos(a) * d, y: e.y + Math.sin(a) * d * 0.7, r: 2, life: GORE_LIFE, born: this.time, seed: Math.random() * 1000, gib: true, col: GB, bone: Math.random() < 0.4 }); } // bits of it, left where they land
         while (this.splats.length > GORE_MAX) this.splats.shift(); }
       this.hit('enemy', this.s.enemy, e.x, e.y, ball);
       this.float('DEFEATED', e.x, e.y - 22, '#f66');
+      this.onKill(e, (source === 'ball' || source === 'corpse') && -e.hp >= e.maxHp * OVERKILL_AT);
     } else this.award('enemy', this.s.enemy * 0.2, e.x, e.y, ball);
   }
   zapNearest(dmg) {
@@ -1628,14 +1723,14 @@ class PinTable {
   updateEnemies(dt) {
     if (!this.balls.some(b => !b.inLane())) return; // enemies only act while a ball is in play
     if (this.pushBack) { this.pushBack = false; this.fallBack(); } this.themeTick(dt); this.waveTick(dt); this.gluttonTick(dt); this.screenFade = Math.max(0, this.screenFade - dt);
-    if (this.wiz && this.wiz.t > 0) { // wizard mode / spark at the boss: monsters stay stunned while it lasts
+    if (this.wiz && this.wiz.t > 0 && !(this.dun && !this.dun.lair)) { // wizard mode (in a dungeon: once you reach the lair) / spark at the boss: monsters stay stunned while it lasts
       if (!this.wiz.started) { this.wiz.started = true; this.banner(this.wiz.full ? '✦ WIZARD MODE! ✦' : '✦ Wizard spark (' + Math.round(this.wiz.max) + 's)'); this.shake = 0.4;
         if (this.wiz.full) { for (let i = 0; i < MB_BALLS; i++) { const nb = this.addBallToLane(true); nb.auto = 0.6 + i * 0.6; } this.saveUntil = Math.max(this.saveUntil, this.time + WIZ_T); } }
       this.wiz.t -= dt; for (const e of this.enemies) if (!e.dead) e.frozen = Math.max(e.frozen, Math.min(0.25, this.wiz.t));
       if (this.wiz.t <= 0) this.banner(this.wiz.full ? 'Wizard mode over' : 'Spark fades'); }
     if (this.sigilFlash > 0) this.sigilFlash -= dt;
     this.enemyT -= dt * this.enemyRate;
-    if (this.enemyT <= 0 && this.enemies.length < 5) { this.spawnEnemy(); this.enemyT = 6 + Math.random() * 5; }
+    if (this.enemyT <= 0 && this.enemies.length < 5 && !(this.dun && !this.dun.lair)) { this.spawnEnemy(); this.enemyT = 6 + Math.random() * 5; } // dungeon rooms are plain: monsters only in the lair
     for (const e of this.enemies) {
       e.t += dt; e.flash -= dt; if (e.hitT > 0) e.hitT -= dt;
       if (e.frozen > 0) { e.frozen -= dt; continue; }
@@ -1644,6 +1739,7 @@ class PinTable {
         if (e.how === 'rail' && was < ENTER_T * 0.8 && e.enterT >= ENTER_T * 0.8) { e.landT = this.time; this.dust(e.x, e.y + e.r * 0.8); } // lands from the vault
         if (e.how === 'rise' && this.Z.hazard === 'mud' && Math.random() < dt * 14 && e.enterT < ENTER_T * 0.65) this.mudSpray(e.x, e.y, 1, { speed: 40, up: 120, size: 1.5 }); // drips as it hauls out
         if (e.enterT >= ENTER_T) { e.state = 'run'; if (e.how === 'rise') e.landT = this.time; } continue; }
+      if (e.role && this.roleTick(e, dt)) continue;
       if (e.state === 'climb') { // hopping up onto a ramp: arc from the floor to the ramp deck
         e.climbT += dt; const k = Math.max(0, Math.min(1, (e.climbT - 0.18) / 0.5)), q = this.rampPoint(e.board.rp, e.board.s), z = this.rampZ(e.board.rp, e.board.s); // 0.18s crouch first, then the leap
         e.x = e.cx + (q.x - e.cx) * k; e.y = e.cy + (q.y - e.cy) * k - Math.sin(k * Math.PI) * 22; e.z = z * k;
@@ -1721,6 +1817,8 @@ class PinTable {
   // ---------- update ----------
   update(rdt) {
     if (this.paused) return;
+    if (this.callout) { this.callout.life -= rdt; if (this.callout.life <= 0) this.callout = null; }
+    if (this.hitStop > 0) { this.hitStop -= rdt; return; } // a kill lands: the whole table holds for a few frames so the hit reads
     if (this.trans) { this.transTick(rdt); return; } // changing level: play is frozen while the screen slides
     if (this.skill.armed > 0) { this.skill.armed -= rdt; if (this.skill.armed <= 0) this.float('perfect start missed', 222, 560, 'rgba(255,255,255,0.5)'); }
     if (this.focusT > 0) this.focusT -= rdt; if (this.focusCd > 0) this.focusCd -= rdt; if (this.abilityCd > 0) this.abilityCd -= rdt;
@@ -1754,7 +1852,7 @@ class PinTable {
     for (const f of this.floats) { f.life -= rdt; f.y -= 40 * rdt; }
     this.floats = this.floats.filter(f => f.life > 0);
     for (const d of this.blood) { d.vy += 900 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.life -= dt;
-      if (d.life <= 0 && SETTINGS.gore && Math.random() < 0.25 && this.splats.length < GORE_MAX) this.splats.push({ x: d.x, y: d.y, r: 2 + Math.random() * 3, life: GORE_LIFE, born: this.time, seed: Math.random() * 1000, drop: true }); }
+      if (d.life <= 0 && SETTINGS.gore && Math.random() < 0.25 && this.splats.length < GORE_MAX) this.splats.push({ x: d.x, y: d.y, r: 2 + Math.random() * 3, life: GORE_LIFE, born: this.time, col: d.col, seed: Math.random() * 1000, drop: true }); }
     this.blood = this.blood.filter(d => d.life > 0);
     for (const m of this.mudFx) { m.vy += 600 * dt; m.x += m.vx * dt; m.y += m.vy * dt; m.life -= dt; } this.mudFx = this.mudFx.filter(m => m.life > 0);
     for (const p of this.mudAir) { p.x += p.vx * dt; p.y += p.vy * dt; p.vz -= 1100 * dt; p.z += p.vz * dt; p.spin += p.vs * dt;
@@ -1766,6 +1864,7 @@ class PinTable {
     for (const sp of this.splats) sp.life -= dt; this.splats = this.splats.filter(sp => sp.life > 0);
     for (const e of this.enemies) if (SETTINGS.gore && e.hp <= e.maxHp / 2 && !e.dead) { e.drip = (e.drip || 0) - dt; if (e.drip <= 0) { e.drip = 0.35 + Math.random() * 0.3; this.blood.push({ x: e.x + (Math.random() - 0.5) * e.r, y: e.y + e.r * 0.3, vx: 0, vy: 20, life: 0.35, s: 2 }); } }
     for (const f of this.dmgFloats) { f.life -= dt; f.y -= 40 * dt; } this.dmgFloats = this.dmgFloats.filter(f => f.life > 0);
+    this.corpseTick(dt);
     if (this.banners.length) { this.banners[0].life -= rdt; if (this.banners[0].life <= 0) this.banners.shift(); }
     for (const z of this.zaps) z.life -= rdt; this.zaps = this.zaps.filter(z => z.life > 0);
     for (const b of this.balls) {
@@ -1795,7 +1894,7 @@ class PinTable {
     this.updateEnemies(dt);
     this.fire('onTick', dt);
     const N = 8;
-    for (let i = 0; i < N; i++) this.step(dt / N);
+    for (let i = 0; i < N && !this.trans; i++) this.step(dt / N); // a level change freezes play at once
     this.checkLast();
   }
 
@@ -1813,10 +1912,14 @@ class PinTable {
       if (b.heldBy) { const e = b.heldBy; // caught by a shield-bearer: held on its shield, then thrown back
         if (e.dead || !this.enemies.includes(e)) b.heldBy = null;
         else { const [fx, fy] = this.catchFace(e); b.x = e.x + fx * (e.r + BR + 1); b.y = e.y + fy * (e.r + BR + 1); b.vx = 0; b.vy = 0; b.holdT -= dt; if (b.holdT <= 0) this.throwBack(b, e); continue; } }
-      if (b.stuck) { // Honeyed Paddle: pinned to a resting flipper until it swings
-        const st = b.stuck; st.t += (0.65 - st.t) * Math.min(1, 5 * dt); const f = st.f, c = Math.cos(f.a), s = Math.sin(f.a), r = st.t * this.flen(f), rr = BR + 8 - 2 * st.t - 0.5;
-        b.x = f.px + f.side * c * r + f.side * s * rr; b.y = f.py + s * r - c * rr; b.vx = 0; b.vy = 0; st.hold += dt;
-        if (f.pressed && !this.tilted) { b.shotX = 1 + 0.6 * Math.min(1, st.hold / 2); if (this.buffs.bless > 0) b.charged = 4; b.boost = 1.7 * b.shotX; b.boostT = 0.18; b.stuck = null; b.stickCd = 0.5; }
+      if (b.stuck) { // Honeyed Paddle: the honey slows the ball to a crawl down a resting flipper, charging the shot; it slides off the tip if you wait too long
+        const st = b.stuck, f = st.f, L = this.flen(f), c = Math.cos(f.a), s = Math.sin(f.a); st.v += (HONEY_CRAWL - st.v) * Math.min(1, HONEY_DRAG * dt); st.t += st.v * dt / L; if (st.t < 0.15) { st.t = 0.15; st.v = Math.max(0, st.v); }
+        const r = st.t * L, rr = BR + 8 - 2 * Math.min(1, st.t) - 0.5, was = st.hold; st.hold += dt;
+        b.x = f.px + f.side * c * r + f.side * s * rr; b.y = f.py + s * r - c * rr; b.vx = f.side * c * st.v; b.vy = s * st.v;
+        if (was < HONEY_FULL && st.hold >= HONEY_FULL) this.float('FULL CHARGE', b.x, b.y - 24, '#fc6');
+        if (f.pressed && !this.tilted) { b.shotX = 1 + 0.6 * Math.min(1, st.hold / HONEY_FULL); if (this.buffs.bless > 0) b.charged = 4; b.boostT = 0.18; b.boost = 1; b.stuck = null; b.stickCd = 0.5; // the further it rolled, the further across the table it goes
+          const a = HONEY_AIM[0] + (HONEY_AIM[1] - HONEY_AIM[0]) * Math.min(1, st.t), v = HONEY_SHOT * this.flipPower * b.shotX; b.honey = [f.side * Math.cos(a) * v, -Math.sin(a) * v]; }
+        else if (st.t >= 1) { b.stuck = null; b.stickCd = 0.5; }
         else continue;
       }
       b.vy += this.gravity * dt * (b.type === 'iron' ? 1.25 : 1); // an iron ball falls faster
@@ -1847,7 +1950,7 @@ class PinTable {
       b.x += b.vx * dt; b.y += b.vy * dt;
       this.collideWalls(b); this.collideCircles(b); this.collideTheme(b); this.collideFlippers(b, dt); this.collideEnemies(b); this.sensors(b, ox, oy);
       if (this.glut && this.collideGlutton(b)) continue; // swallowed
-      if (this.screens && this.stackSense(b)) continue; // climbed
+      if (this.screens && (this.dun ? this.dunSense(b) : this.stackSense(b))) continue; // climbed, or through a dungeon door
       const sp = Math.hypot(b.vx, b.vy); if (sp > 2800) { b.vx *= 2800 / sp; b.vy *= 2800 / sp; }
       if (b.y > TH + 15) this.drain(b);
     }
@@ -1906,6 +2009,7 @@ class PinTable {
         b.vx += nx * 480 + (feat('bumperJitter') ? (Math.random() - 0.5) * 60 : 0); b.vy += ny * 480; c.flash = 0.15; c.cool = 0.05; // a little sideways jitter so a ball dropped dead on top cannot bounce straight up and down forever
         this.bumperFx(c, nx, ny, Math.hypot(b.vx, b.vy));
         this.spellHit(c); this.hit('bumper', this.s.bumper, c.x, c.y - c.r, b);
+        for (const e of this.enemies) if (!e.dead && e.rs === 'hide' && e.nest === c) this.damageEnemy(e, NEST_DMG, null, 'nest', { x: -nx, y: -ny }); // bumper nest: the bumper pounds whatever hides in it
       }
     }
   }
@@ -1913,7 +2017,7 @@ class PinTable {
     if (this.looseShells && this.looseShells.length) for (const L of this.looseShells) if (!L.gone && Math.hypot(b.x - L.x, b.y - L.y) < BR + L.r) { // smash a loose shell before its crab gets there
       L.gone = true; this.float('SHELL SMASHED!', L.x, L.y - 22, '#ffd84a'); this.puff(L.x, L.y, 8); this.bumpRings.push({ x: L.x, y: L.y, r: 12, life: 0.4, col: '#ffb070' }); this.award('piece', 300, L.x, L.y - 10, b); }
     for (const e of this.enemies) {
-      if (e.dead || e.ramp || e.state === 'climb' || e.state === 'fall' || e.state === 'enter') continue; // up on a ramp (or getting there) or still climbing onto the table: out of reach
+      if (e.dead || e.ramp || e.state === 'climb' || e.state === 'fall' || e.state === 'enter' || e.rs === 'hide') continue; // up on a ramp (or getting there) or still climbing onto the table: out of reach
       const dx = b.x - e.x, dy = b.y - e.y, rr = BR + e.r, d2 = dx * dx + dy * dy;
       if (d2 >= rr * rr || d2 === 0) { if (b.ghostOf === e) b.ghostOf = null; continue; }
       if (b.ghostOf === e) continue; // still passing through the one it phased into
@@ -1961,11 +2065,12 @@ class PinTable {
         const pw = this.flipPower * (b.boostT > 0 ? b.boost : 1), swing = f.a < f.prev - 1e-4;
         if (!swing && -vn > 90) this.sfx('flipTouch', -vn / 1600, b.x);
         b.vx = rvx + j * nx + svx * pw; b.vy = rvy + j * ny + svy * pw;
+        if (swing && b.honey && b.boostT > 0) { b.vx = b.honey[0]; b.vy = b.honey[1]; } // a honeyed shot goes where it was aimed, not where the lever happens to throw it
         if (swing && b.shotX) { if (b.shotX > 1.05) this.float('×' + b.shotX.toFixed(1) + ' SHOT', b.x, b.y - 20, '#fc6'); b.shotX = 0; }
         if ((this.ptype === 'gilded' || this.flags.gilded) && swing && !(b.goldCd > 0)) { b.goldCd = 0.4; this.addGold(1); }
         if (swing && b.mud > 0 && !(b.mudCd > 0)) this.unmud(b);
         if (this.ptype === 'spiked') b.venom = 6;
-        if (this.ptype === 'sticky' && !f.pressed && !swing && !(b.stickCd > 0) && t > 0.2 && !b.stuck) { b.stuck = { f, t, hold: 0 }; b.vx = 0; b.vy = 0; }
+        if (this.ptype === 'sticky' && !f.pressed && !swing && !(b.stickCd > 0) && t > 0.2 && !b.stuck) b.stuck = { f, t, hold: 0, v: Math.max(-HONEY_IN, Math.min(HONEY_IN, b.vx * f.side * c + b.vy * s)) }; // keeps some of its roll, then the honey drags it down
       }
     }
   }
@@ -2029,7 +2134,7 @@ class PinTable {
         if (this.skill.kind === 'lane' && this.lanes.length > 1 && (this.skill.armed > 0 || this.balls.some(x => x.inLane()))) this.skill.lane = (this.skill.lane + (which === 'left' ? -1 : 1) + this.lanes.length) % this.lanes.length;
         if (this.lanes.length > 1) { const lit = this.lanes.map(l => l.lit); if (which === 'left') lit.push(lit.shift()); else lit.unshift(lit.pop()); this.lanes.forEach((l, i) => l.lit = lit[i]); }
       }
-      f.pressed = down; for (const u of this.flippers) if (u.up) u.pressed = (u.side === 1) === (which === 'left') ? down : u.pressed;
+      if (down && !f.pressed) f.upT = this.time; f.pressed = down; for (const u of this.flippers) if (u.up) u.pressed = (u.side === 1) === (which === 'left') ? down : u.pressed;
     } else if (which === 'plunge') {
       if (this.golfOn()) { if (down) this.golfPress(); return; }
       if (down) { this.plunge.held = true; }
@@ -2442,7 +2547,7 @@ class PinTable {
       }
     }
     this.drawTheme(ctx, U);
-    if (this.screens) this.drawStack(ctx);
+    if (this.screens) this.dun ? this.drawDun(ctx) : this.drawStack(ctx);
     if (this.glut && !this.glut.dead) { const G = this.glut; U(G.x, G.y, c => { // 2D Glutton
       c.fillStyle = G.flash > 0 ? '#fff' : '#7a3a9a'; c.strokeStyle = INK; c.lineWidth = 3; c.beginPath(); c.arc(G.x, G.y, G.r, 0, 7); c.fill(); c.stroke();
       const mh = 4 + G.r * 0.55 * G.open; c.fillStyle = '#3a0a1a'; c.beginPath(); c.ellipse(G.x, G.y + G.r * 0.35, G.r * 0.6, mh, 0, 0, 7); c.fill(); c.stroke();
@@ -2547,6 +2652,18 @@ class PinTable {
     for (const d of this.blood) { ctx.fillStyle = '#b3121f'; ctx.strokeStyle = INK; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(d.x, d.y, d.s, 0, 7); ctx.fill(); ctx.stroke(); }
     for (const f of this.dmgFloats) U(f.x, f.y, ctx => { ctx.lineJoin = 'round'; ctx.globalAlpha = Math.min(1, f.life * 2.5); ctx.font = f.size + 'px "Luckiest Guy", "Fredoka", system-ui'; ctx.strokeStyle = INK; ctx.lineWidth = 5; ctx.strokeText(f.text, f.x, f.y); ctx.fillStyle = f.col; ctx.fillText(f.text, f.x, f.y); ctx.globalAlpha = 1; }, 2);
     ctx.globalAlpha = 1;
+    for (const c of this.corpses) { ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.spin); ctx.fillStyle = c.skin; ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(0, 0, c.r, c.r * 0.75, 0, 0, 7); ctx.fill(); ctx.stroke(); ctx.fillStyle = c.col; ctx.beginPath(); ctx.arc(c.r * 0.3, 0, c.r * 0.35, 0, 7); ctx.fill(); ctx.restore(); }
+    for (const e of this.enemies) if (!e.dead && (e.rs === 'wind' || e.rs === 'hide' || e.rs === 'dash')) U(e.x, e.y, ctx => { // monster attack timers
+      const k = e.rs === 'dash' ? 0 : Math.max(0, e.windT / e.windMax), col = k < 0.35 ? (Math.floor(this.time * 10) % 2 ? '#ff3a3a' : '#ffd84a') : e.role === 'charger' ? '#ff8a2a' : '#ff7ad8';
+      ctx.font = 'bold 12px "Fredoka", system-ui'; ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = 3; const lab = e.rs === 'dash' ? 'CHARGE!' : e.role === 'charger' ? 'CHARGE' : e.role === 'thief' ? 'STEAL' : 'AMBUSH';
+      ctx.strokeText(lab, e.x, e.y - e.r - 30); ctx.fillStyle = col; ctx.fillText(lab, e.x, e.y - e.r - 30);
+      if (e.rs !== 'dash') { ctx.fillStyle = INK; ctx.fillRect(e.x - 20, e.y - e.r - 24, 40, 6); ctx.fillStyle = col; ctx.fillRect(e.x - 19, e.y - e.r - 23, 38 * k, 4); } }, 2);
+    U(TW / 2, 400, ctx => { // kill streak call-out, and the Bloodlust meter along the bottom of the play area
+      const co = this.callout; if (co) { const a = co.max - co.life, pop = a < 0.12 ? 1.6 - a / 0.12 * 0.6 : 1; ctx.save(); ctx.translate(222, 360); ctx.scale(pop, pop); ctx.globalAlpha = Math.min(1, co.life * 3);
+        ctx.font = (28 + co.size * 6) + 'px "Luckiest Guy", "Fredoka", system-ui'; ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.strokeStyle = INK; ctx.lineWidth = 8; ctx.strokeText(co.text, 0, 0); ctx.fillStyle = co.col; ctx.fillText(co.text, 0, 0); ctx.restore(); }
+      const rg = this.buffs.rampage > 0, f = rg ? this.buffs.rampage / RAMPAGE_T : this.lust / LUST_MAX; ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(30, 8, 385, 8); ctx.fillStyle = rg ? (Math.floor(this.time * 10) % 2 ? '#ff2a2a' : '#ffd84a') : '#c8141f'; ctx.fillRect(31, 9, 383 * f, 6);
+      ctx.font = 'bold 10px "Fredoka", system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.fillText(rg ? 'RAMPAGE ' + this.buffs.rampage.toFixed(1) : 'BLOODLUST', 222, 27);
+    }, 3);
     U(TW / 2, 420, ctx => {
     if (this.banners.length) {
       const bn = this.banners[0]; ctx.globalAlpha = Math.min(1, bn.life * 2);
@@ -2593,7 +2710,8 @@ class PinTable {
       const hg = H.querySelector('#hg'); if (hg) hg.onclick = () => this.useGadget();
       H.querySelector('#hpause').onclick = () => this.togglePause();
       H.querySelector('#hcash').onclick = () => this.cashOut();
-      H.querySelector('#hwin').onclick = () => { if (this.over) return; this.chapters.forEach(c => c.got = c.n); this.chapter = this.chapters.length; this.won = true; this.wonScore = this.score; this.wonAt = this.time; this.finish(true); };
+      H.querySelector('#hwin').onclick = () => { if (this.over || this.winOpen) return; if (this.won) return this.finish(true); this.chapters.forEach(c => c.got = c.n); this.chapter = this.chapters.length; this.won = true; this.wonScore = this.score; this.wonAt = this.time;
+        if (!this.noWin && window.winScreen && feat('winScreen')) { this.paused = true; winScreen(this); } else this.finish(true); }; // the same win screen as a real win
       H.querySelector('#hfocus').onpointerdown = e => { e.preventDefault(); this.focus(); };
       H.querySelector('#hshake').onpointerdown = e => { e.preventDefault(); this.press('nudge', true); };
     }

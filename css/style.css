@@ -5,7 +5,7 @@ html, body { margin: 0; height: 100%; background: #07040f; color: #e8e4ff; font-
 /* wizard progress: ◆ earned sigils, ◇ still needed; glows when wizard mode is ready for the boss */
 .map .themefill { opacity: .28; pointer-events: none; } .map .node text.themeicon { stroke: #6a30b0; stroke-width: .6px; paint-order: stroke; }
 .map .themering { fill: none; stroke-width: 3; stroke-dasharray: 5 3; } .map .themelabel { font-size: 9px; font-weight: 800; letter-spacing: 1px; text-anchor: middle; paint-order: stroke; stroke: #120a24; stroke-width: 3px; }
-.legend.themes span { font-weight: 700; cursor: help; } .splash .theme { font-weight: 700; max-width: 520px; margin: 4px auto; }
+.splash .theme { font-weight: 700; max-width: 520px; margin: 4px auto; }
 .wiz { color: #c9a8ff; font-weight: 700; letter-spacing: 1px; white-space: nowrap; cursor: help; }
 .wiz.ready { color: #ffe680; text-shadow: 0 0 6px #b070ff, 0 0 12px #b070ff; animation: wizpulse 1.2s ease-in-out infinite; }
 @keyframes wizpulse { 50% { text-shadow: 0 0 2px #b070ff; } }
@@ -36,8 +36,6 @@ h1.logo { font-size: clamp(48px, 12vw, 96px); line-height: .9; margin: 40px 0 6p
 .bad { color: #f55; font-size: 40px; } .good { color: #5f8; font-size: 36px; } .relics.big { font-size: 30px; }
 /* map */
 .mapscreen { padding: 10px; }
-.legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; font-size: 12px; opacity: .75; }
-.legend.zones { margin-top: 4px; }
 .mapwrap { max-width: 460px; margin: 0 auto; }
 svg.map { width: 100%; }
 svg.map line { stroke: #3a2a60; stroke-width: 2; stroke-dasharray: 4 5; } svg.map line.trail { stroke: #a8f; stroke-dasharray: none; }
@@ -191,7 +189,6 @@ svg.map line { stroke: #8a5a2a; stroke-width: 3; stroke-dasharray: 2 7; stroke-l
 .node.reach circle { fill: var(--gold); } .node.done circle { fill: #c9a86a; } .node.cur circle { fill: var(--sky); stroke-width: 4; }
 .node text { fill: var(--ink); } .node.elite text, .node.boss text, .node.shop text { fill: var(--ink); }
 @keyframes pulse { to { stroke-width: 6; r: 20; } }
-.legend { color: #fff6e6; opacity: .9; font-weight: 500; }
 
 /* table HUD = wizard's spellbook panel */
 .hud { background: linear-gradient(180deg, #3a1d72, #22104a); border-left: 5px solid var(--ink); box-shadow: inset 4px 0 0 rgba(255,255,255,.08); }
@@ -279,7 +276,6 @@ body { font-size: 17px; }
 .card { width: 220px; } .card:has(.kit) { width: 260px; }
 .card p { font-size: 15px; } .card small { font-size: 13px; }
 .card .kit { font-size: 14px; } .card .kit .k { font-size: 11px; }
-.legend { font-size: 14px; }
 .quest { font-size: 16px; } .quest small { font-size: 14px; }
 .btn { font-size: 18px; }
 .hud { width: 310px; font-size: 16px; }
@@ -396,3 +392,8 @@ html, body { height: 100%; height: 100dvh; }
 .pm-rules h4 { margin: 12px 0 4px; font-size: 14px; color: #4a1f7a; }
 .pm-rules p { margin: 2px 0 6px; opacity: .9; } .pm-rules ul { margin: 2px 0 6px; padding-left: 20px; } .pm-rules li { margin: 2px 0; }
 .pm-rules small { opacity: .65; }
+
+/* win screen (js/winscreen.js): freezes the table when the main quest is done */
+#winscreen { position: fixed; inset: 0; z-index: 60; display: flex; padding: 12px; overflow: auto; background: rgba(10,4,18,.6); outline: none; touch-action: auto; }
+#winscreen.early { pointer-events: none; }
+/* the rest of it is pixel art: css/pixel.css */

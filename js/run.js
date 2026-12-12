@@ -2,6 +2,13 @@
 // ===== Dungeon Plunge — run layer (map, rewards, shop, events, rest) =====
 let RUN = null;
 const ROWS = 12, SAVE_KEY = 'dungeonPlungeSaveStable';
+// The run's score: every table starts at zero and is added to RUN.score when it ends, won or lost. The best run is kept on this device.
+const BEST_KEY = SAVE_KEY + '-best';
+const bestRun = () => { try { return +localStorage.getItem(BEST_KEY) || 0; } catch (e) { return 0; } };
+function runScoreLine() { // for the end of a run: the total, and whether it beats the best
+  const s = RUN.score || 0, best = bestRun(); if (s > best) try { localStorage.setItem(BEST_KEY, s); } catch (e) { }
+  return `<div class="px-board"><canvas class="pxscore" data-score="${s}" data-label="Run score"></canvas></div><p>${s > best ? (best ? `New best! The old one was ${fmt(best)}.` : 'Your first score to beat.') : `Best run: ${fmt(best)}`}</p>`;
+}
 for (const k of ['', 'Ach']) try { if (localStorage.getItem(SAVE_KEY + k) == null && localStorage.getItem('drainCrawlerSaveStable' + k) != null) localStorage.setItem(SAVE_KEY + k, localStorage.getItem('drainCrawlerSaveStable' + k)); } catch (e) { } /* carry saves over from the Drain Crawler name */
 const lore = (a, n) => { const z = ZONES[n.zone]; return rnd(a).replace(/\{e\}/g, z.enemy.name).replace(/\{z\}/g, z.name).replace(/\{b\}/g, n.bossName || ''); };
 const rnd = a => a[Math.floor(Math.random() * a.length)];
@@ -17,6 +24,17 @@ function randomRelicId(rarities) { const pool = Object.keys(RELICS).filter(k => 
   let t = Math.random() * pool.reduce((a, k) => a + (RARITY_WEIGHT[RELICS[k].rarity] || 1), 0); for (const k of pool) if ((t -= RARITY_WEIGHT[RELICS[k].rarity] || 1) < 0) return k; return pool[pool.length - 1]; }
 function gainRandomRelic(rarities) { const id = randomRelicId(rarities); return id ? gainRelic(id) : '50 gold (nothing left)'; }
 function givePotion(id) { if (RUN.potions.length >= RUN.stats.potionSlots) return null; id = id || rnd(Object.keys(POTIONS)); RUN.potions.push(id); return POTIONS[id].name; }
+// what an upgrade changes, as [label, old, new], in the character sheet's words and numbers
+function upgradeSteps(u) { const now = RUN.stats, next = { ...now }; u.apply(next); const rows = [...SHEET.flatMap(g => g[2]), ...SHEET_PARTS];
+  return u.keys.map(k => { const r = rows.find(x => x[0] === k); return [r[1], r[2](now[k]), r[2](next[k])]; }); }
+// three icons; pointing at one (or a first tap) explains it underneath, a click (or a second tap) takes it
+function upgradePicks(el, ups, take) {
+  const box = el.querySelector('.px-ups'), say = el.querySelector('.px-upsay'); let on = -1, touch = false;
+  const show = i => { on = i; box.querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', j === i)); const u = ups[i];
+    say.innerHTML = `<b>${u.stat}</b><p>${u.what}</p>${upgradeSteps(u).map(([l, a, b]) => `<div class="step"><span>${l}</span> <s>${a}</s> <i aria-label="becomes">▶</i> <em>${b}</em></div>`).join('')}${touch ? '<small>Tap again to take it</small>' : ''}`; };
+  box.querySelectorAll('button').forEach((b, i) => { b.onpointerdown = e => { touch = e.pointerType === 'touch'; }; b.onpointerenter = e => { if (e.pointerType !== 'touch') { touch = false; show(i); } }; b.onfocus = () => { if (!touch) show(i); };
+    b.onclick = () => { if (touch && on !== i) return show(i); take(ups[i]); }; });
+}
 function randomUpgrades(n) { return shuffle(UPGRADES).slice(0, n); }
 function price(p) { return Math.round(p * (RUN.relics.includes('lucky_coin') ? 0.8 : 1)); }
 
@@ -33,13 +51,17 @@ function pickType(r) {
 }
 function genMap(act) {
   const zones = ACT_ZONES[act - 1], rows = [];
+  /* REALMS: 4 or 5 lands laid out on the map first (a forest here, a coast there), each node takes the land it stands in, so the map reads like a real one */
+  const pickZ = zones.slice().sort(() => Math.random() - 0.5).slice(0, Math.min(zones.length, 4 + (Math.random() < 0.5 ? 1 : 0)));
+  const realms = pickZ.map((z, k) => ({ z, x: 0.15 + Math.random() * 0.7, r: (k + 0.5) * ROWS / pickZ.length + (Math.random() - 0.5) * 1.5 }));
+  const zoneAt = (x, r) => realms.reduce((b, R) => { const d = Math.hypot((x - R.x) * 7, r - R.r) + Math.random() * 0.8; return d < b.d ? { d, z: R.z } : b; }, { d: 1e9 }).z;
   for (let r = 0; r < ROWS; r++) {
     const n = r === ROWS - 1 ? 1 : r === 0 ? 3 : 2 + Math.floor(Math.random() * 3), row = [];
     for (let i = 0; i < n; i++) {
-      const type = pickType(r), zone = rnd(zones);
-      const node = { type, zone, x: n === 1 ? 0.5 : 0.12 + 0.76 * i / (n - 1) + (Math.random() - 0.5) * 0.05, next: [], done: false };
+      const type = pickType(r), nx = n === 1 ? 0.5 : 0.12 + 0.76 * i / (n - 1) + (Math.random() - 0.5) * 0.05, zone = zoneAt(nx, r);
+      const node = { type, zone, x: nx, next: [], done: false };
       if (type === 'table' || type === 'elite') node.layout = rnd(ZONE_LAYOUTS[zone]);
-      if (type === 'table' && (act - 1) * ROWS + r >= THEME_FROM_FLOOR && Math.random() < THEME_CHANCE) node.theme = rnd(Object.keys(THEMES)); // an encounter theme
+      if (type === 'table' && (act - 1) * ROWS + r >= THEME_FROM_FLOOR && Math.random() < THEME_CHANCE) node.theme = rnd(Object.keys(THEMES).filter(k => k !== 'tide' || WET_ZONES.includes(zone))); // an encounter theme (the rising tide only where there is water)
       if (type === 'elite') node.mods = [rnd(ELITE_MODS)];
       if (type === 'boss') { const b = rnd([].concat(BOSSES[act - 1])); Object.assign(node, { layout: b.layout, mods: b.mods, bossName: b.name, bossDesc: b.desc, bossKind: b.kind || null }); }
       row.push(node);
@@ -93,7 +115,7 @@ function topbar() {
   const bts = (r.ballTypes || []).map(k => `<span class="potslot btype" data-tip="${esc(ballTip(k))}">${window.pixIcon && pixIcon('ball_' + k, 3) ? `<img class="pxi" src="${pixIcon('ball_' + k, 3)}" alt="">` : BALL_TYPES[k].icon}</span>`).join('');
   const gd = r.gadget ? `<span class="potslot gadget" data-tip="${esc(tipFor.gadget(r.gadget))}">${GADGETS[r.gadget].icon}</span>` : '';
   return `<div class="topbar"><span class="who">${r.charIcon} ${CHARACTERS[r.char].name}</span><button class="sheetbtn" data-tip="Character sheet: your stats and what they do (C)">📜</button>
-    <span class="hp">❤ ${r.hp}/${r.maxHp}</span><span class="gold">◉ ${r.gold}</span><span>Act ${r.act}</span>${wizBadge(r)}
+    <span class="hp">❤ ${r.hp}/${r.maxHp}</span><span class="gold">◉ ${r.gold}</span><span>Act ${r.act}</span>${r.lab ? '' : `<span class="runscore" data-tip="Run score: the score of every table you have finished this run, added up. An extra ball every ${fmt(EXTRA_BALL_EVERY)}: the next at ${fmt((Math.floor((r.score || 0) / EXTRA_BALL_EVERY) + 1) * EXTRA_BALL_EVERY)}">★ ${fmt(r.score || 0)}</span>`}${wizBadge(r)}
     <span>⚪ ${r.stats.balls} balls · Mult ×${+r.stats.mult.toFixed(2)}</span>
     <span class="pots">${pots}${gd}${bts}</span>${paddleChips()}<span class="relics">${relics}</span>${feedbackBtn('fb-top')}</div>`;
 }
@@ -148,9 +170,10 @@ function toast(msg) {
 }
 function screen(html, cls = '') {
   app().innerHTML = (RUN ? topbar() : '') + `<div class="screen ${cls}">${html}</div>`;
-  wireTips(app());
+  wireTips(app()); if (window.pixMount) pixMount(app());
   return app().querySelector('.screen');
 }
+const pixScene = el => { if (window.drawTitleScene) { const cv = document.createElement('canvas'); cv.className = 'titlebg'; el.prepend(cv); drawTitleScene(cv); } }; // the castle at night, dimmed, behind a page
 function relicCard(id, extra = '') { const r = RELICS[id]; return `<div class="card icard r-${r.rarity}" data-id="${id}" data-tip="${esc(tipFor.relic(id))}"><div class="icon">${r.icon}</div><b>${r.name}</b><small>${r.rarity} · ${r.tag}</small>${extra}</div>`; }
 
 // ---------- achievements (permanent, across runs) ----------
@@ -191,7 +214,7 @@ function achScreen() {
 function titleScreen() {
   RUN = null;
   let saved = null; try { saved = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { }
-  const el = screen(`${feedbackBtn('fb-title')}<h1 class="logo">DUNGEON<br>PLUNGE</h1><p class="sub">an epic saga of steel, sorcery, and flippers</p><p class="small lore">${LORE.title}</p>
+  const el = screen(`${feedbackBtn('fb-title')}<h1 class="logo">DUNGEON<br>PLUNGE</h1><p class="sub">an epic saga of steel, sorcery, and flippers</p><p class="small lore">${LORE.title}</p>${bestRun() ? `<p class="gold">★ Best run ${fmt(bestRun())}</p>` : ''}
     <button class="btn big" id="new">New Run</button>${saved ? '<button class="btn" id="cont">Continue Run</button>' : ''}<button class="btn" id="labbtn">🧪 Test Lab</button><button class="btn" id="achbtn">🏆 Achievements <small>${(() => { const a = achState(); return ACHIEVEMENTS.filter(x => a.got[x.id]).length + '/' + ACHIEVEMENTS.length; })()}</small></button>
     <details class="how"><summary><b>How it works</b></summary> Journey across a branching map. Every battle is a pinball table (this is normal). Complete each battle's quest. Your health AND your pouch of balls carry across the whole run: run out of either and the saga ends.
     Enemies run onto the table, wind up, and fire at your pilot capsule — smash them with the ball. Drains hurt too.
@@ -225,7 +248,7 @@ function gainBallType(k) { RUN.ballTypes = RUN.ballTypes || []; if (!RUN.ballTyp
 function startRun(charId) {
   const c = CHARACTERS[charId], stats = BASE_STATS(); stats.hp = 75;
   c.setup(stats);
-  RUN = { char: charId, charIcon: c.icon, ballTypes: [], act: 1, hp: stats.hp, maxHp: stats.hp, gold: 60, stats, relics: [], potions: [], gadget: c.gadget, paddleType: c.paddle || null, map: genMap(1), row: -1, col: -1, seenEvents: [], kills: 0, tables: 0 };
+  RUN = { char: charId, charIcon: c.icon, ballTypes: [], act: 1, hp: stats.hp, maxHp: stats.hp, gold: 60, stats, relics: [], potions: [], gadget: c.gadget, paddleType: c.paddle || null, map: genMap(1), row: -1, col: -1, seenEvents: [], kills: 0, tables: 0, score: 0 };
   delete stats.hp;
   c.relics.forEach(gainRelic); c.potions.forEach(p => givePotion(p));
   save(); mapScreen();
@@ -242,26 +265,25 @@ function reachable() {
 const pxIco = (key, emoji) => window.pixIcon && pixIcon(key) ? `<img class="pxi" src="${pixIcon(key)}" alt="">` : emoji;
 function mapScreen() {
   save();
-  const W = 400, RH = 70, H = ROWS * RH + 80, Y = r => H - 40 - r * RH, X = n => 30 + n.x * (W - 60);
+  const land = feat('landMap') && window.landLayout ? landLayout(RUN.map) : null; // the island map: nodes wander from the bottom left to the top right
+  const RH = 70, W = land ? land.W : 400, H = land ? land.H : ROWS * RH + 80, Y = (r, n) => land ? land.at.get(n).y : H - 40 - r * RH, X = n => land ? land.at.get(n).x : 30 + n.x * (W - 60);
   const reach = reachable(), isReach = (r, i) => reach.some(([a, b]) => a === r && b === i);
   let edges = '', nodes = '';
   RUN.map.forEach((row, r) => row.forEach((n, i) => {
-    n.next.forEach(j => { const m = RUN.map[r + 1][j]; edges += `<line x1="${X(n)}" y1="${Y(r)}" x2="${X(m)}" y2="${Y(r + 1)}" class="${n.done && (m.done || isReach(r + 1, j)) ? 'trail' : ''}"/>`; });
+    n.next.forEach(j => { const m = RUN.map[r + 1][j]; edges += `<line x1="${X(n)}" y1="${Y(r, n)}" x2="${X(m)}" y2="${Y(r + 1, m)}" class="${n.done && (m.done || isReach(r + 1, j)) ? 'trail' : ''}"/>`; });
     const z = ZONES[n.zone], cur = r === RUN.row && i === RUN.col;
-    nodes += `<g class="node ${n.type} ${isReach(r, i) ? 'reach' : ''} ${n.done ? 'done' : ''} ${cur ? 'cur' : ''}" data-r="${r}" data-i="${i}" data-tip="${esc(n.theme ? THEMES[n.theme].name + ': ' + THEMES[n.theme].desc + ' (' + z.name + ')' + (RUN.ballTypes || []).filter(k => BALL_TYPES[k].edge.includes(n.theme)).map(k => ' Your ' + BALL_TYPES[k].name + ' has an edge here.').join('') : NODE_NAME[n.type] + ' (' + z.name + ')')}">
-      ${n.theme ? `<circle cx="${X(n)}" cy="${Y(r)}" r="21" class="themering" style="stroke:${THEMES[n.theme].color}"/>` : ''}
-      <circle cx="${X(n)}" cy="${Y(r)}" r="${n.type === 'boss' ? 24 : 16}" style="stroke:${z.color}"/>
-      ${n.theme ? `<circle cx="${X(n)}" cy="${Y(r)}" r="13" class="themefill" style="fill:${THEMES[n.theme].color}"/>` : ''}
-      <text x="${X(n)}" y="${Y(r) + 6}"${n.theme ? ` class="themeicon" style="fill:${THEMES[n.theme].color}"` : ''}>${n.theme ? THEMES[n.theme].icon : NODE_ICON[n.type]}</text>
+    nodes += `<g class="node ${n.type} ${isReach(r, i) ? 'reach' : ''} ${n.done ? 'done' : ''} ${cur ? 'cur' : ''}" data-r="${r}" data-i="${i}" data-tip="${esc(n.theme ? THEMES[n.theme].name + ': ' + THEMES[n.theme].desc + ' (' + z.name + ')' + (RUN.ballTypes || []).filter(k => BALL_TYPES[k].edge.includes(n.theme)).map(k => ' Your ' + BALL_TYPES[k].name + ' has an edge here.').join('') : NODE_NAME[n.type] + ' (' + z.name + ')' + (n.type === 'table' || n.type === 'elite' || n.type === 'boss' ? ' ' + z.desc : ''))}">
+      ${n.theme ? `<circle cx="${X(n)}" cy="${Y(r, n)}" r="21" class="themering" style="stroke:${THEMES[n.theme].color}"/>` : ''}
+      <circle cx="${X(n)}" cy="${Y(r, n)}" r="${land ? (n.type === 'boss' ? 36 : 25) : n.type === 'boss' ? 24 : 16}" style="stroke:${z.color}"/>
+      ${n.theme ? `<circle cx="${X(n)}" cy="${Y(r, n)}" r="13" class="themefill" style="fill:${THEMES[n.theme].color}"/>` : ''}
+      <text x="${X(n)}" y="${Y(r, n) + 6}"${n.theme ? ` class="themeicon" style="fill:${THEMES[n.theme].color}"` : ''}>${n.theme ? THEMES[n.theme].icon : NODE_ICON[n.type]}</text>
       </g>`; // map shows icons only: the name and what it means come on hover, or press and hold on touch
   }));
-  const el = screen(`<div class="maphead"><h2>Act ${RUN.act}</h2><div class="legend">${Object.entries(NODE_ICON).map(([k, v]) => `<span>${pxIco(k, v)} ${NODE_NAME[k]}</span>`).join('')}</div>
-    <div class="legend themes">${Object.values(THEMES).map(t => `<span style="color:${t.color}" data-tip="${esc(t.desc)}">${pxIco(Object.keys(THEMES).find(k => THEMES[k] === t), t.icon)} ${t.name}</span>`).join('')}</div>
-    <div class="legend zones">${ACT_ZONES[RUN.act - 1].map(z => `<span style="color:${ZONES[z].color}">● ${ZONES[z].name}: ${ZONES[z].desc}</span>`).join('')}</div></div>
-    <div class="mapwrap"><svg viewBox="0 0 ${W} ${H}" class="map">${edges}${nodes}</svg></div>`, 'mapscreen');
+  const el = screen(`<div class="maphead"><h2>Act ${RUN.act}</h2></div>
+    <div class="mapwrap${land ? ' land' : ''}"><svg viewBox="0 0 ${W} ${H}" class="map">${edges}${nodes}</svg></div>`, 'mapscreen');
   el.querySelectorAll('.node.reach').forEach(g => g.onclick = () => enterNode(+g.dataset.r, +g.dataset.i));
-  if (window.drawPixelMap) drawPixelMap(el.querySelector('.mapwrap'), { W, H, X, Y, isReach }); // the pixel art map (js/pixmap.js) under the invisible SVG
-  const cur = el.querySelector('.node.reach') || el.querySelector('.node.cur'); if (cur) cur.scrollIntoView({ block: 'center' });
+  if (window.drawPixelMap) drawPixelMap(el.querySelector('.mapwrap'), { W, H, X, Y, isReach, land: !!land }); // the pixel art map (js/pixmap.js) under the invisible SVG
+  const cur = el.querySelector('.node.reach') || el.querySelector('.node.cur'); if (cur) cur.scrollIntoView({ block: 'center', inline: 'center' });
 }
 function enterNode(r, i) {
   RUN.row = r; RUN.col = i; const n = RUN.map[r][i]; n.done = true;
@@ -282,14 +304,16 @@ function genChapters(n) {
   const L = LAYOUTS[n.layout], z = ZONES[n.zone], f = n.floor;
   if (n.bossKind === 'glutton') return [{ kind: 'glutton', n: 10 + Math.round(f / 2), icon: '👄', label: `Pound The Glutton ${10 + Math.round(f / 2)} times` }];
   const th = n.theme && THEMES[n.theme], tc = th && th.chapters(f);
-  if (tc) return tc.map(c => Object.assign({}, c, { label: c.label.replace('{n}', c.n).replace('{e}s', plural(z.enemy.name)).replace('{e}', z.enemy.name) }));
+  if (tc) return tc.map(c => Object.assign({}, c, { label: c.label.replace('{n}', c.n).replace('{e}s', 'monsters').replace('{e}', 'monster') }));
+  if (n.type === 'table' && f < SIMPLE_FLOORS) { const k = rnd(SIMPLE_QUESTS.filter(q => OBJECTIVES[q].need(L))) || 'enemy', o = OBJECTIVES[k], num = o.n(f); // a simple table: one plain quest
+    return [{ kind: k, n: num, icon: o.icon, label: o.label.replace('{n}', num).replace('{e}s', 'monsters').replace('{e}', 'monster') }]; }
   const pool = shuffle(Object.keys(OBJECTIVES).filter(k => k !== 'score' && OBJECTIVES[k].need(L)));
   const count = n.type === 'boss' ? 2 : n.type === 'elite' || n.theme === 'tide' ? 2 : 1;
   const kinds = pool.slice(0, count);
   if (n.type === 'boss') kinds.push('score'); else if (n.type === 'table' && Math.random() < 0.25) kinds[0] = 'score';
   return kinds.map(k => {
     const o = OBJECTIVES[k], num = k === 'score' ? n.target : o.n(f);
-    return { kind: k, n: num, icon: o.icon, label: o.label.replace('{n}', k === 'score' ? fmt(num) : num).replace('{e}s', plural(z.enemy.name)).replace('{e}', z.enemy.name).replace('{z}', z.name) };
+    return { kind: k, n: num, icon: o.icon, label: o.label.replace('{n}', k === 'score' ? fmt(num) : num).replace('{e}s', 'monsters').replace('{e}', 'monster').replace('{z}', z.name) };
   });
 }
 const SIDE_REWARDS = [
@@ -313,7 +337,7 @@ function genSigil(n) { // the table's wizard sigil shot: a different objective f
       steps.push(opts.length && (orbitRun || Math.random() < 0.45) ? rnd(opts) : 'orbit'); }
     return { seq: true, steps, n: steps.length, icon: '✦', label: 'Exact order: ' + steps.map(k => WIZ_SEQ[k].name).join(', ') }; }
   const o = OBJECTIVES[k], num = Math.max(2, Math.ceil(o.n(n.floor) * (WIZ_SIGIL_K + WIZ_SIGIL_UP * past)));
-  return { kind: k, n: num, icon: o.icon, label: o.label.replace('{n}', num).replace('{e}s', plural(z.enemy.name)).replace('{e}', z.enemy.name) };
+  return { kind: k, n: num, icon: o.icon, label: o.label.replace('{n}', num).replace('{e}s', 'monsters').replace('{e}', 'monster') };
 }
 function wizBadge(r) { // how close the run is to wizard mode at this act's boss
   const got = r.sigils || 0, need = r.wizNeed || WIZ_NEED;
@@ -324,8 +348,9 @@ function tableIntro(n, r) {
   if (!n.chapters) {
     n.chapters = genChapters(n);
     if (RUN.act >= CHAOS_FROM_ACT && n.type !== 'boss') { const extra = rnd(ELITE_MODS.filter(m => !(n.mods || []).includes(m))); n.mods = (n.mods || []).concat(extra); }
-    n.side = genSideQuest(n);
-    n.sigil = n.type === 'boss' ? null : genSigil(n);
+    const simple = n.type === 'table' && n.floor < SIMPLE_FLOORS; // the first tables are plain pinball: no side quest, no sigil
+    n.side = simple ? null : genSideQuest(n);
+    n.sigil = n.type === 'boss' || simple ? null : genSigil(n);
     save(); // keep the same quest if this battle is restarted
   }
   const z = ZONES[n.zone], foe = n.type === 'boss' ? n.bossName : (n.type === 'elite' ? 'Champion ' : '') + z.enemy.name;
@@ -340,7 +365,7 @@ function tableIntro(n, r) {
     <div class="quest"><h3>The Quest</h3>${n.chapters.map((c, i) => `<div><b>Chapter ${['I', 'II', 'III', 'IV'][i]}:</b> ${c.icon} ${c.label}</div>`).join('')}<div class="side">${kw('Perfect Start')}: rolled each launch — see the hint by the plunger.</div>${n.side ? `<div class="side"><b>Side quest (optional):</b> ${n.side.icon} ${n.side.label} → <i>${n.side.rewardLabel}</i></div>` : ''}${n.floor < PROVING_GROUNDS ? '<div class="good" style="font-size:14px">🛡 PROVING GROUNDS: drains cost nothing. Just score.</div>' : ''}${RUN.act <= SEALED_ACTS ? '<div style="color:#7f7">The outlanes are sealed in this land. Balls can only fall down the center.</div>' : ''}<small>Finish the chapters, then cash out — or keep going: points scored after the quest is complete become gold. Pouch: ${RUN.stats.balls} balls for the whole run.</small></div>
     <p class="small">${kw(z.desc)} Its minions will wind up (⚠ timer) and strike your hero. Strike them first. Each lost ball costs ${RUN.stats.drainDmg} HP.</p>
     <button class="btn big" id="go">⚔ Do Battle</button><button class="btn quick" id="skipb" data-tip="Debug: win this battle instantly without playing.">⏭ Skip (auto-win)</button></div>`, 'intro');
-  el.querySelector('#skipb').onclick = () => tableDone(n, { win: true, dead: false, score: n.target, target: n.target, unused: RUN.stats.balls, gold: 0, kills: 0, chapter: n.chapters.length, chapters: n.chapters.length, glory: 0, quick: true, notes: ['Skipped'] });
+  el.querySelector('#skipb').onclick = () => tableDone(n, { win: true, dead: false, score: n.target, target: n.target, unused: RUN.stats.balls, gold: 0, kills: 0, chapter: n.chapters.length, chapters: n.chapters.length, glory: 0, quick: true, skipped: true, notes: ['Skipped'] });
   el.querySelector('#go').onclick = () => { el.querySelector('.splash').classList.add('flash'); setTimeout(() => playTable(n), 450); };
 }
 function playTable(n) {
@@ -352,12 +377,13 @@ function playTable(n) {
 }
 function tableDone(n, info) {
   if (n.lab) return labScreen(); // Test Lab battles go straight back to the lab
-  RUN.kills += info.kills; RUN.tables++;
+  RUN.kills += info.kills; RUN.tables++; if (!info.skipped) RUN.score = (RUN.score || 0) + Math.round(info.score);
   if (info.dead || !info.win) return gameOver((info.dead ? 'Your hero has fallen in battle.' : `Your pouch is empty — the quest ended at Chapter ${info.chapter + 1} of ${info.chapters}.`) + '<br><i>' + lore(LORE.lose, n) + '</i>');
   const f = floorIndex(RUN.row);
   const base = (18 + f * 1.5) * (n.type === 'elite' ? 1.8 : n.type === 'boss' ? 3 : 1);
-  const gold = Math.round((base + info.gold) * RUN.stats.goldMult); RUN.gold += gold; // Gold Mult covers the win reward and all gold earned during the battle
-  const ballGain = (n.type === 'boss' ? 3 : 1) + (RUN.relics.includes('spare_tire') ? 1 : 0); RUN.stats.balls += ballGain; info.ballGain = ballGain;
+  info.scoreGold = info.skipped ? 0 : scoreGold(info.score);
+  const gold = Math.round((base + info.gold + info.scoreGold) * RUN.stats.goldMult); RUN.gold += gold; // Gold Mult covers the win reward and all gold earned during the battle
+  const ballGain = (WIN_BALLS[n.type] || 0) + (RUN.relics.includes('spare_tire') ? 1 : 0); RUN.stats.balls += ballGain; info.ballGain = ballGain;
   if (RUN.relics.includes('bulwark')) RUN.hp = Math.min(RUN.maxHp, RUN.hp + 10);
   const rewards = { upgrades: randomUpgrades(3), potion: Math.random() < 0.35 || (RUN.relics.includes('alchemist') && Math.random() < 0.5) ? rnd(Object.keys(POTIONS)) : null,
     relics: n.type === 'boss' ? [randomRelicId(['boss']), randomRelicId(['rare']), randomRelicId(['rare', 'uncommon'])].filter((v, i, a) => v && a.indexOf(v) === i) : n.type === 'elite' ? [randomRelicId(['common', 'uncommon', 'rare'])].filter(Boolean) : [] };
@@ -368,20 +394,21 @@ function tableDone(n, info) {
   rewardScreen(n, info, gold, rewards);
 }
 function rewardScreen(n, info, gold, rw) {
-  const el = screen(`<h2>${n.type === 'boss' ? n.bossName + ' Is Slain!' : 'Victory!'}</h2><p class="story">${lore(LORE.win, n)}</p>
-    <p class="good" style="font-size:16px">+${info.ballGain} ball${info.ballGain > 1 ? 's' : ''} recovered from the battlefield (pouch: ${RUN.stats.balls})</p><p>Score ${fmt(info.score)} · Enemies defeated ${info.kills}${info.glory ? ` · Glory gold +${info.glory}` : ''}</p>${info.notes && info.notes.length ? `<p class="small">${info.notes.join(' · ')}</p>` : ''}
-    <p class="gold">+${gold} gold</p>
-    ${rw.relics.length ? `<h3>${n.type === 'boss' ? 'Choose a boss relic' : 'Relic'}</h3><div class="cards" id="rel">${rw.relics.map(id => relicCard(id)).join('')}</div>` : ''}
-    ${rw.enchant ? `<h3>Paddle Enchantment</h3><div class="cards" id="ench"><div class="card icard r-rare" data-tip="${esc(tipFor.enchant(rw.enchant))}"><div class="icon">${ENCHANTS[rw.enchant].icon}</div><b>${ENCHANTS[rw.enchant].name}</b><small>click to bind to a flipper</small></div></div>` : ''}
-    ${rw.potion ? `<button class="btn" id="pot" data-tip="${esc(tipFor.potion(rw.potion))}">Take potion: ${POTIONS[rw.potion].icon} ${POTIONS[rw.potion].name}</button>` : ''}
-    ${rw.ball ? `<h3>A new ball</h3><div class="cards" id="btype">${ballCard(rw.ball, '<small>click to take it</small>')}</div>` : ''}
-    <h3>Choose an upgrade</h3><div class="cards" id="up">${rw.upgrades.map((u, i) => `<div class="card" data-i="${i}"><b>${u.name}</b><p>${kw(u.desc)}</p></div>`).join('')}</div>
-    <button class="btn" id="skip">Continue</button>`);
+  const el = screen(`<h2>${n.type === 'boss' ? n.bossName + ' Is Slain!' : 'Victory!'}</h2>
+    <div class="px-board"><canvas class="pxscore" data-score="${Math.round(info.score)}"${info.counted ? ' data-still="1"' : ''}></canvas></div>${pxRun(RUN.score)}<p class="story">${info.lore = info.lore || lore(LORE.win, n)}</p>
+    <div class="px-loot"><span>${pxUiImg('coin')}+${gold} gold</span><span>${pxUiImg('ball')}${info.ballGain ? `+${info.ballGain} ball${info.ballGain > 1 ? 's' : ''}, now ${RUN.stats.balls}` : `${RUN.stats.balls} ball${RUN.stats.balls === 1 ? '' : 's'}`}</span><span>${pxUiImg('skull')}${info.kills} slain</span></div>
+    ${info.scoreGold || info.glory ? `<p class="small">Included: ${[info.scoreGold && `${kw('Score gold')} +${info.scoreGold}`, info.glory && `${kw('Glory gold')} +${info.glory}`].filter(Boolean).join(' · ')}</p>` : ''}${info.notes && info.notes.length ? `<p class="small">${info.notes.join(' · ')}</p>` : ''}
+    <div class="px-picks">${rw.relics.length ? `<section><h3>${n.type === 'boss' ? 'Choose a boss relic' : 'Relic'}</h3><div class="cards" id="rel">${rw.relics.map(id => relicCard(id)).join('')}</div></section>` : ''}
+    ${rw.enchant ? `<section><h3>Paddle Enchantment</h3><div class="cards" id="ench"><div class="card icard r-rare" data-tip="${esc(tipFor.enchant(rw.enchant))}"><div class="icon">${ENCHANTS[rw.enchant].icon}</div><b>${ENCHANTS[rw.enchant].name}</b><small>click to bind to a flipper</small></div></div></section>` : ''}
+    ${rw.potion ? `<section><h3>Potion</h3><div class="cards"><div class="card icard" id="pot" data-tip="${esc(tipFor.potion(rw.potion))}"><div class="icon">${POTIONS[rw.potion].icon}</div><b>${POTIONS[rw.potion].name}</b><small>click to take it</small></div></div></section>` : ''}
+    ${rw.ball ? `<section><h3>A new ball</h3><div class="cards" id="btype">${ballCard(rw.ball, '<small>click to take it</small>')}</div></section>` : ''}</div>
+    ${rw.upgrades.length ? `<h3>Choose an upgrade</h3><div class="px-ups">${rw.upgrades.map(u => `<button type="button" aria-label="${esc(u.stat + ': ' + u.desc)}">${pxUiImg('up_' + u.id)}</button>`).join('')}</div><div class="px-upsay" aria-live="polite"><p class="hint">Point at one to see what it does.</p></div>` : ''}
+    <button class="btn big" id="skip">Continue</button>`, 'px-ui'); info.counted = true; pixScene(el); // the score counts up once, not again after each pick
   el.querySelectorAll('#rel .card').forEach(c => c.onclick = () => { gainRelic(c.dataset.id); rw.relics = []; rewardScreen(n, info, gold, rw); });
   const en = el.querySelector('#ench .card'); if (en) en.onclick = () => { const id = rw.enchant; rw.enchant = null; enchantScreen(id, () => rewardScreen(n, info, gold, rw)); };
   const bt = el.querySelector('#btype .card'); if (bt) bt.onclick = () => { gainBallType(rw.ball); rw.ball = null; rewardScreen(n, info, gold, rw); };
   const p = el.querySelector('#pot'); if (p) p.onclick = () => { if (givePotion(rw.potion)) { rw.potion = null; rewardScreen(n, info, gold, rw); } else toast('Potion slots full'); };
-  el.querySelectorAll('#up .card').forEach(c => c.onclick = () => { rw.upgrades[+c.dataset.i].apply(RUN.stats); rw.upgrades = []; afterReward(n); });
+  if (rw.upgrades.length) upgradePicks(el, rw.upgrades, u => { u.apply(RUN.stats); rw.upgrades = []; afterReward(n); });
   el.querySelector('#skip').onclick = () => afterReward(n);
 }
 function afterReward(n) {
@@ -472,14 +499,14 @@ function treasureScreen() {
 }
 function gameOver(why) {
   clearSave();
-  const el = screen(`<h2 class="bad">THE SAGA ENDS</h2><p>${why}</p><p>Act ${RUN.act}, floor ${RUN.row + 1} · ${RUN.tables} tables · ${RUN.kills} enemies defeated</p>
-    <div class="relics big">${RUN.relics.map(id => RELICS[id].icon).join(' ')}</div><button class="btn big" id="again">Try Again</button>`);
+  const el = screen(`<h2 class="bad">THE SAGA ENDS</h2><p>${why}</p><p>Act ${RUN.act}, floor ${RUN.row + 1} · ${RUN.tables} tables · ${RUN.kills} enemies defeated</p>${runScoreLine()}
+    <div class="relics big">${RUN.relics.map(id => RELICS[id].icon).join(' ')}</div><button class="btn big" id="again">Try Again</button>`, 'px-ui'); pixScene(el);
   el.querySelector('#again').onclick = titleScreen;
 }
 function victory() {
   clearSave(); achRunWon();
-  const el = screen(`<h2 class="good">THE DARKNESS IS DRAINED</h2><p>The realm is saved. The bards will sing of your flipper technique for generations. ${RUN.kills} enemies defeated.</p>
-    <div class="relics big">${RUN.relics.map(id => RELICS[id].icon).join(' ')}</div><button class="btn big" id="again">New Run</button>`);
+  const el = screen(`<h2 class="good">THE DARKNESS IS DRAINED</h2><p>The realm is saved. The bards will sing of your flipper technique for generations. ${RUN.kills} enemies defeated.</p>${runScoreLine()}
+    <div class="relics big">${RUN.relics.map(id => RELICS[id].icon).join(' ')}</div><button class="btn big" id="again">New Run</button>`, 'px-ui'); pixScene(el);
   el.querySelector('#again').onclick = titleScreen;
 }
 

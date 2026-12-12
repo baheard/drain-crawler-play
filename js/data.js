@@ -18,18 +18,46 @@ const ENTER_T = 1.1, RAMP_BOARD_CHANCE = 0.4, RAMP_KNOCK_MULT = 1.5; // monsters
 const SPIN_DRAG = 0.9, SPIN_WHIRL_EVERY = 10, SPIN_WHIRL_DMG = 1; // spinner plate slows ~exp(-0.9 t); every 10 spins it flings a whirl at a monster (1 = one normal ball hit)
 const RAMPS_FROM = [3, 6];      // ramps arrive with progress: floors 0-2 plain, from floor 3 one ramp, from floor 6 all of them (floor = (act-1)*12 + map row)
 const PROVING_GROUNDS = 2;        // first N battles: unlimited kickbacks both sides, drains cost nothing
+const SIMPLE_FLOORS = 3;          // the first N battles are plain pinball (the owner, 2026-12-12): one quest from SIMPLE_QUESTS, no theme, no bonus word, no wizard sigil, no monster attacks, the plain Perfect Start (no golf meter)
+const SIMPLE_QUESTS = ['enemy', 'enemy', 'bumper', 'orbit']; // what a simple table asks: mostly slaying, sometimes the bumpers or orbits
 const VOLT_HITS = 3; // lightning coat (mountain ramps): monster hits it lasts, each arcing to two more monsters
 const MUD_LEVELS = 3, MUD_DRAG = 0.35; // mud status: any pass through a patch coats the ball back to MUD_LEVELS; each flipper hit knocks off one level; drag per level per second (× hazardScale)
 const LETTER_OFF_FROM_ACT = 2;     // from this act on, hitting a lit bonus-word letter again turns it off
 const LETTER_OFF_GRACE = 0.8;      // seconds after a letter lights (or goes off) before another hit can flip it, so one bounce doesn't undo it
 const BAND_HALF = 0.035;           // later balls: the plunger's Perfect Start band is 2x this wide (7% of the travel), before Steady Hand
 const GOLF_UP = 0.9, GOLF_DOWN = 1.2, GOLF_ZONE = 0.1, GOLF_HALF = 0.07; // first ball's golf meter: rise/fall speed per second, gold zone centre and half-width
+// Gore by monster kind: blood [dried, wet, fresh], chunk colours, chunk count, spray (x blood), extras (eyes, teeth, coins, embers, the skull...: colour, count, size x radius)
+// Each land's monster mix (the owner, 2026-12-12: "a lot more variety"): its own monster about half the time, its neighbours' the rest. Each monster picks its kind as it spawns.
+const LAND_FOES = { arcade: ['goblin', 'goblin', 'bandit', 'toad'], swamp: ['toad', 'toad', 'lizard', 'skeleton'], jungle: ['lizard', 'lizard', 'goblin', 'scorpion'],
+  village: ['bandit', 'bandit', 'goblin', 'troll'], lava: ['imp', 'imp', 'golem', 'skeleton'], desert: ['scorpion', 'scorpion', 'skeleton', 'bandit'], court: ['troll', 'troll', 'bandit', 'skeleton'],
+  mountain: ['golem', 'golem', 'yeti', 'troll'], ruins: ['skeleton', 'skeleton', 'golem', 'scorpion'], snow: ['yeti', 'yeti', 'golem', 'troll'], coast: ['skeleton', 'skeleton', 'toad', 'lizard'] };
+const FOE_ICON = { goblin: '👺', toad: '🐸', imp: '👹', scorpion: '🦂', troll: '🧌', lizard: '🦎', bandit: '🥷', golem: '🗿', yeti: '❄', skeleton: '💀' };
+const GORE = {
+  goblin:   { blood: ['#3a0612', '#7a0e1c', '#c01c28'], chunks: ['#4a8a3a', '#2e5a24', '#c8141f', '#e3a898'], n: 11, bones: true, extra: [{ col: '#f4ecd0', n: 4, s: 0.1 }] },             // green flesh and teeth
+  toad:     { blood: ['#3a4a08', '#6a8a18', '#b8d040'], chunks: ['#5a9a3a', '#e88aa0', '#c85070', '#f0e070'], n: 13, spray: 1.7, extra: [{ col: '#fff8e0', n: 2, s: 0.24 }] },   // pops like a water balloon: guts and both eyes
+  imp:      { blood: ['#5a1a04', '#d05010', '#ffb030'], chunks: ['#8a1a10', '#2a1410', '#ff7020'], n: 10, spray: 1.2, extra: [{ col: '#ffe070', n: 10, s: 0.07 }] },             // molten blood, charred meat, embers
+  scorpion: { blood: ['#3a3a08', '#8a9a18', '#d0e040'], chunks: ['#6a3a18', '#3a2010', '#d09040', '#e8f070'], n: 12, extra: [{ col: '#2a1408', n: 1, s: 0.45 }] },            // ichor, cracked shell, the stinger
+  troll:    { blood: ['#2a0408', '#6a0a14', '#b0141e'], chunks: ['#6a7a4a', '#4a5a34', '#c8141f', '#e3a898', '#8e1219'], n: 18, spray: 2, bones: true },                      // a lot of meat
+  lizard:   { blood: ['#3a0612', '#7a0e1c', '#c01c28'], chunks: ['#3a9a5a', '#2a6a3a', '#e3a898', '#c8141f'], n: 12, extra: [{ col: '#3a9a5a', n: 1, s: 0.5 }] },             // scales, and the tail goes flying
+  bandit:   { blood: ['#3a0612', '#7a0e1c', '#c01c28'], chunks: ['#2a2a34', '#4a4a58', '#c8141f', '#e3a898'], n: 11, bones: true, extra: [{ col: '#f0c040', n: 6, s: 0.09 }] }, // cloth, and the coins he stole
+  golem:    { blood: ['#4a1a04', '#b04a10', '#ff9020'], chunks: ['#7a7a80', '#5a5a60', '#a0a0a8', '#ff8020'], n: 16, spray: 0.9, extra: [{ col: '#8af0ff', n: 7, s: 0.07 }] },  // rubble bleeding magma, rune sparks
+  yeti:     { blood: ['#4a0410', '#a00e1c', '#ff2030'], chunks: ['#f0f4ff', '#c8d4e8', '#c8141f', '#e3a898'], n: 16, spray: 1.6, bones: true },                                // bright red on white fur
+  skeleton: { blood: ['#2a2a30', '#4a4a52', '#8a8a94'], chunks: ['#e8dcc0', '#c8bc9c', '#f4ecd0', '#6a5a40'], n: 18, bones: true, extra: [{ col: '#f4ecd0', n: 1, s: 0.55 }] }, // a shower of bones and marrow dust; the skull flies
+  witch:    { blood: ['#0a2a08', '#2a7a18', '#70e040'], chunks: ['#3a1a4a', '#5a2a6a', '#70e040', '#e3a898'], n: 13, spray: 1.4, extra: [{ col: '#2a1438', n: 1, s: 0.55 }] },  // hex-green blood, robe rags, her hat
+  glutton:  { blood: ['#3a0612', '#8a0e1c', '#e01c30'], chunks: ['#e88aa0', '#c85070', '#8e1219', '#f4ecd0', '#e3a898'], n: 40, spray: 4, bones: true, extra: [{ col: '#f4ecd0', n: 14, s: 0.06 }] },
+};
+const GORE_BOSS = 2.5; // a boss battle won: every monster still on the table bursts this much harder, with a blood rain over the table
+const WET_ZONES = ['coast', 'swamp'];  // lands with water on the map: only these get Rising Tide battles
 const SEALED_ACTS = 1;            // in acts 1..N the outlanes are sealed: balls can only drain down the center
 const CHAOS_FROM_ACT = 3;         // from this act on, every battle gets a random curse
 // Focus (slow-mo to pick items). Per act: [time speed while focused, real seconds it lasts]. Cooldown between uses.
 const FOCUS_BY_ACT = { 1: [0.15, 3], 2: [0.3, 1.5], 3: [0.6, 0.6] };
 const FOCUS_COOLDOWN = 12;
 const LINGER_DRAIN_EVERY = 4;     // after the quick window, lose 1 HP every N seconds you stay (it can kill you)
+const WIN_BALLS = { table: 0, elite: 1, boss: 3 }; // balls for winning, by kind of battle
+const EXTRA_BALL_EVERY = 100000; // an extra ball each time the run score passes a multiple of this, at once, during the battle
+const SCORE_GOLD = { per: 1000, max: 50 }; // a won table pays 1 gold per this many points, up to max (before Gold Mult). Glory gold comes on top
+const scoreGold = score => Math.min(SCORE_GOLD.max, Math.floor(score / SCORE_GOLD.per));
 const CASHOUT_LABEL = 'SOUNDING THE HORN OF DEPARTURE'; // space theme: 'WARP DRIVE CHARGING'
 
 const BASE_STATS = () => ({
@@ -67,7 +95,7 @@ const RELICS = {
   bounty_board: { name: 'Bounty Board', icon: '📜', rarity: 'rare', tag: 'Mult', desc: 'Each enemy defeated: +0.5 Mult and +3 gold.', onHit: (g, k) => { if (k === 'enemy') { g.addMult(0.5); g.addGold(3); } } },
   // --- Extra-ball build ---
   piggy_bank: { name: 'Piggy Bank', icon: '🐷', rarity: 'common', tag: 'Balls', desc: 'After each won battle: +3 gold per ball in your pouch.', onCashOut: (g, info) => { info.gold += 3 * info.unused; } },
-  spare_tire: { name: 'Spare Tire', icon: '🛞', rarity: 'rare', tag: 'Balls', desc: '+3 balls now. Won battles give +2 balls instead of +1.', onGain: s => { s.balls += 3; } },
+  spare_tire: { name: 'Spare Tire', icon: '🛞', rarity: 'rare', tag: 'Balls', desc: '+3 balls now. Every won battle gives 1 more ball.', onGain: s => { s.balls += 3; } },
   // --- Multiball build: lock shots (saucer, ramp, a full drop bank, a full lane set) light LOCK; enough locks release multiball ---
   satchel: { name: "Scavenger's Satchel", icon: '🎒', rarity: 'common', tag: 'Balls', desc: 'Scavenging at a campfire finds 4 balls instead of 2.' }, // checked in restScreen (run.js)
   toolkit: { name: "Tinker's Toolkit", icon: '🧰', rarity: 'uncommon', tag: 'Utility', desc: 'Upgrading at a campfire offers 5 choices instead of 3.' }, // checked in campUpgrades (run.js)
@@ -181,7 +209,7 @@ const PADDLES = {
   gilded: { name: 'Gilded Paddle', icon: '🪙', desc: 'Short and hard to aim, but every flipper swing that strikes the ball earns 1 gold.' },
   long: { name: 'Regulation Polearm', icon: '📏', desc: 'Flippers 20% longer, so saves come easy. Shots are 15% weaker.' },
   spiked: { name: 'Thornwood Paddle', icon: '🌵', desc: 'Every flipper hit coats the ball in venom for 6s. Venomed hits poison and burn enemies.' },
-  sticky: { name: 'Honeyed Paddle', icon: '🍯', desc: 'A resting flipper catches the ball and holds it. The longer you hold, the harder the shot (full power after 2s).' },
+  sticky: { name: 'Honeyed Paddle', icon: '🍯', desc: 'A resting flipper slows the ball to a crawl. The further it rolls, the further across the table it shoots, and the harder (full power after 1.2s). Wait too long and it slides off the tip.' },
 };
 const ENCHANTS = {
   deflect: { name: 'Mirror Edge', icon: '🪞', color: '#7ff', price: 110,
@@ -198,24 +226,24 @@ const GADGETS = {
   appraise: { name: 'Appraise', icon: '💰', cd: 30, desc: 'All gold earned is doubled for 10s.', use: g => g.buff('appraise', 10) },
   bulwark: { name: 'Bulwark', icon: '🛡', cd: 25, desc: '5s of ball save. The drain is closed by order of the Knight.', use: g => { g.saveUntil = Math.max(g.saveUntil, g.time + 5); g.banner('BULWARK'); } },
   blight: { name: 'Blight', icon: '☠', cd: 25, desc: 'Every enemy on the table is poisoned (3 stacks).', use: g => { for (const e of g.enemies) if (!e.dead) e.poison += 3; g.banner('BLIGHT'); } },
-  benediction: { name: 'Benediction', icon: '✨', cd: 25, desc: 'For 8s, every ball released from a held flipper is Supercharged: ×3 points for 4s.', use: g => g.buff('bless', 8) },
+  benediction: { name: 'Benediction', icon: '✨', cd: 25, desc: 'For 8s, every ball shot while it rolls along a honeyed flipper is Supercharged: ×3 points for 4s.', use: g => g.buff('bless', 8) },
   overdrive: { name: 'Overdrive Switch', icon: '🔋', cd: 30, desc: '×3 points for 6s.', use: g => g.buff('overdrive', 6) },
 };
 
 const UPGRADES = [
-  { id: 'bumper', name: 'Bumper Tuning', desc: '+50 bumper points', apply: s => s.bumper += 50 },
-  { id: 'sling', name: 'Hot Slings', desc: '+30 slingshot points', apply: s => s.sling += 30 },
-  { id: 'standup', name: 'Target Practice', desc: '+150 standup target points', apply: s => s.standup += 150 },
-  { id: 'drop', name: 'Drop Zone', desc: '+200 drop target points, +800 bank bonus', apply: s => { s.drop += 200; s.dropBank += 800; } },
-  { id: 'lane', name: 'Lane Lights', desc: '+150 lane, +600 lane-set points', apply: s => { s.lane += 150; s.laneSet += 600; } },
-  { id: 'spinner', name: 'Greased Spinners', desc: '+15 points per spin', apply: s => s.spinner += 15 },
-  { id: 'kickpts', name: 'Kick Drum', desc: '+400 kickback points', apply: s => s.kickback += 400 },
-  { id: 'kickcharge', name: 'Coil Spring', desc: '+1 kickback charge per ball', apply: s => s.kickCharges += 1 },
-  { id: 'mult', name: 'Multiplier Chip', desc: '+0.25 base Mult', apply: s => s.mult += 0.25 },
-  { id: 'save', name: 'Ball Saver', desc: '+2s ball save', apply: s => s.ballSave += 2 },
-  { id: 'flip', name: 'Power Flippers', desc: '+8% flipper power', apply: s => s.flipPower += 0.08 },
-  { id: 'orbit', name: 'Orbit Boost', desc: '+600 orbit points', apply: s => s.orbit += 600 },
-  { id: 'enemy', name: 'Bounty Hunter', desc: '+1000 enemy points', apply: s => s.enemy += 1000 },
+  { id: 'bumper', name: 'Bumper Tuning', stat: 'Bumpers', what: 'Points each time the ball hits a bumper.', keys: ['bumper'], desc: '+50 bumper points', apply: s => s.bumper += 50 },
+  { id: 'sling', name: 'Hot Slings', stat: 'Slingshots', what: 'Points each time a slingshot flings the ball.', keys: ['sling'], desc: '+30 slingshot points', apply: s => s.sling += 30 },
+  { id: 'standup', name: 'Target Practice', stat: 'Standup targets', what: 'Points each time you hit a standup target.', keys: ['standup'], desc: '+150 standup target points', apply: s => s.standup += 150 },
+  { id: 'drop', name: 'Drop Zone', stat: 'Drop targets', what: 'Points for knocking one down, and for clearing the whole bank.', keys: ['drop','dropBank'], desc: '+200 drop target points, +800 bank bonus', apply: s => { s.drop += 200; s.dropBank += 800; } },
+  { id: 'lane', name: 'Lane Lights', stat: 'Top lanes', what: 'Points for rolling through a lane, and for lighting them all.', keys: ['lane','laneSet'], desc: '+150 lane, +600 lane-set points', apply: s => { s.lane += 150; s.laneSet += 600; } },
+  { id: 'spinner', name: 'Greased Spinners', stat: 'Spinners', what: 'Points for every turn of a spinner.', keys: ['spinner'], desc: '+15 points per spin', apply: s => s.spinner += 15 },
+  { id: 'kickpts', name: 'Kick Drum', stat: 'Kickback points', what: 'Points each time a kickback saves the ball.', keys: ['kickback'], desc: '+400 kickback points', apply: s => s.kickback += 400 },
+  { id: 'kickcharge', name: 'Coil Spring', stat: 'Kickback charges', what: 'Saves in the left outlane. They refill with each new ball.', keys: ['kickCharges'], desc: '+1 kickback charge per ball', apply: s => s.kickCharges += 1 },
+  { id: 'mult', name: 'Multiplier Chip', stat: 'Base Mult', what: 'Every point you score is multiplied by this.', keys: ['mult'], desc: '+0.25 base Mult', apply: s => s.mult += 0.25 },
+  { id: 'save', name: 'Ball Saver', stat: 'Ball save', what: 'For this long after a launch, a drained ball comes back free.', keys: ['ballSave'], desc: '+2s ball save', apply: s => s.ballSave += 2 },
+  { id: 'flip', name: 'Power Flippers', stat: 'Flipper power', what: 'How hard you hit. Fast shots climb ramps and orbits.', keys: ['flipPower'], desc: '+8% flipper power', apply: s => s.flipPower += 0.08 },
+  { id: 'orbit', name: 'Orbit Boost', stat: 'Orbits', what: 'Points for a full trip around the top arch.', keys: ['orbit'], desc: '+600 orbit points', apply: s => s.orbit += 600 },
+  { id: 'enemy', name: 'Bounty Hunter', stat: 'Monster hits', what: 'Points each time the ball hits a monster.', keys: ['enemy'], desc: '+1000 enemy points', apply: s => s.enemy += 1000 },
 ];
 
 // Zones (themes) — each act region has hazards & enemies
@@ -300,7 +328,14 @@ const LAYOUTS = {
       [300, 475, '#f6a', 'ramp0'], [300, 495, '#f6a', 'ramp0'], [300, 515, '#f6a', 'ramp0'], [222, 198, '#6f6', 'saucer'], [242, 196, '#6f6', 'saucer'],
       [222, 600, '#f84', 'chase'], [200, 590, '#f84', 'chase'], [244, 590, '#f84', 'chase']],
     ramps: [{ ctrl: [[300, 440], [320, 370], [345, 300], [372, 240], [394, 175], [390, 128], [345, 112]], up: 1000, stands: [0.35, 0.7], stop: true, endZ: 0.7 },
-      { flat: true, block: true, width: 22, carve: [8, 30], up: 380, ctrl: [[112, 432], [97, 394], [86, 340], [86, 280], [98, 226], [118, 186], [152, 150]] }] }
+      { flat: true, block: true, width: 22, carve: [8, 30], up: 380, ctrl: [[112, 432], [97, 394], [86, 340], [86, 280], [98, 226], [118, 186], [152, 150]] }] },
+  // Act-end dungeon rooms (js/dunplay.js, .tome/dungeon.md). the owner (2026-12-12): VERY simple tables, no theme, no objective: the fun is
+  // finding the door you want and making the shot. Any room can show any doors, so each keeps clear: the side-door band
+  // (DUN_DOOR, y 292-372, both side walls), the shot lines from the flippers to those doors, and the trapdoor spot (222, 150) with
+  // the straight-up lane to it. Parts sit in the top corners only.
+  dunHall: { name: 'Dungeon: Bare Hall', bumpers: [[105, 185, 18], [340, 185, 18]], spinners: [[222, 255, 30]] },
+  dunCrypt: { name: 'Dungeon: Crypt', drops: [{ a: [66, 222], b: [126, 172], n: 3 }], bumpers: [[345, 205, 20]] },
+  dunWell: { name: 'Dungeon: Well Room', saucers: [[100, 215]], bumpers: [[330, 165, 16], [360, 222, 16]] }
 };
 const ZONE_LAYOUTS = { coast: ['classic', 'orbit', 'gauntlet', 'vault'], jungle: ['classic', 'vault', 'orbit', 'gauntlet'], village: ['classic', 'gauntlet', 'vault', 'orbit'], mountain: ['gauntlet', 'orbit', 'classic', 'vault'], snow: ['classic', 'vault', 'orbit', 'gauntlet'], ruins: ['vault', 'gauntlet', 'classic', 'orbit'], arcade: ['classic', 'gauntlet', 'vault', 'orbit', 'comet'], swamp: ['classic', 'vault', 'orbit', 'gauntlet'], lava: ['gauntlet', 'vault', 'classic', 'orbit'], desert: ['classic', 'gauntlet', 'vault', 'orbit'], court: ['gauntlet', 'classic', 'vault', 'orbit'] };
 // How ramps look in each zone. bed/deck: [low, high] rgb, lighter as the ramp climbs; rail: side rails; strut: stands;
@@ -381,7 +416,7 @@ const CHARACTERS = {
     relics: [], gadget: 'bulwark', potions: [], setup: s => { s.hp = 100; } },
   nettle: { ballLove: 'fire', name: 'Mother Nettle', icon: '🌿', color: '#7c4', paddle: 'spiked', desc: 'Paddle hero. Her paddle poisons and burns whatever the ball touches. Loves the Fire Ball: a fire ball off her spiked paddle bursts on its next hit, setting every monster nearby alight (Wildfire).',
     relics: [], gadget: 'blight', potions: [], setup: s => { } },
-  fenwick: { ballLove: 'ghost', name: 'Glue-Bishop Fenwick', icon: '🍯', color: '#e93', paddle: 'sticky', desc: 'Paddle hero. Catches the ball, holds it, and charges a holy shot. Loves the Ghost Ball: a ghost ball off his flippers passes through every monster for 2s (Holy Ghost).',
+  fenwick: { ballLove: 'ghost', name: 'Glue-Bishop Fenwick', icon: '🍯', color: '#e93', paddle: 'sticky', desc: 'Paddle hero. His honeyed flippers slow the ball to a crawl, and the shot charges as it rolls. Loves the Ghost Ball: a ghost ball off his flippers passes through every monster for 2s (Holy Ghost).',
     relics: [], gadget: 'benediction', potions: [], setup: s => { } },
   zephyra: { ballLove: 'volt', name: 'Zephyra the Ceaseless', icon: '🌀', color: '#6ef', desc: 'Momentum hero. Her slick flippers can\'t hold the ball, but every second it keeps moving adds +5% damage and points (up to +100%). Catching it loses it all. Loves the Lightning Ball: a lightning ball off her slick flippers chains to 2 more monsters on its next hit (Storm).',
     relics: ['perpetual_motion'], gadget: 'tailwind', potions: [], setup: s => { s.slick = true; s.hp = 80; } },
@@ -468,6 +503,10 @@ const TIDE_CALLER_FROM = 18, TIDE_CALLER_HP = 1.25, WAVE_SPEED = 320, WAVE_W = 7
 // keep ticking through the shell, and a hit on the shut shell can still set it burning, poisoned or frozen, so that's the slow way to kill one.
 // It rattles for CLAM_TELL seconds before opening. Clams shuffle slowly (CLAM_SPEED) and never climb ramps.
 const CLAM_OPEN = 1.5, CLAM_LINGER = 0.6, CLAM_TELL = 1, CLAM_SPEED = 0.55, PEARL_SPEED = 240;
+// Honeyed Paddle (Fenwick): a ball on a resting flipper is slowed to HONEY_CRAWL units/s toward the tip (it arrives at up to HONEY_IN; HONEY_DRAG = how fast the honey
+// slows it, per second). The shot is at full charge after HONEY_FULL s on the flipper. Too long, and it slides off the tip.
+// HONEY_AIM: shot angle (radians up from straight across) with the ball at the flipper's base and at its tip. HONEY_SHOT: speed with no charge; a full charge is x1.6.
+const HONEY_CRAWL = 28, HONEY_IN = 110, HONEY_DRAG = 12, HONEY_FULL = 1.2, HONEY_AIM = [1.95, 0.85], HONEY_SHOT = 1600;
 // Gore stays: blood, splats and the bits of slain monsters stay on the table for the whole battle (oldest go past GORE_MAX), drying darker.
 const GORE_LIFE = 1e9, GORE_MAX = 160;
 const STACK_FROM = [6, 12, 18], CLIMB_NEED = 20, SCREEN_MULT = 0.5, STACK_THEMES = ['siege', 'heist', 'infest', 'prison', 'defend'], DEFEND_FALL = 3;
@@ -487,7 +526,7 @@ const DEFEND_Y = 610, TIDE_RISE = 4, TIDE_DROWN = 330, TIDE_DRAG = 0.9; // the w
 // Changing level on a stacked table: play freezes, the old screen holds SLIDE_HOLD s, the new one slides in over SLIDE_T s (up when you climb, down
 // when you fall), holds SLIDE_AFTER s, then play goes on. The ball blinks and glows the whole time so your eye can follow it.
 const SLIDE_HOLD = 0.3, SLIDE_T = 0.5, SLIDE_AFTER = 0.35;
-const THEME_FROM_FLOOR = 2, THEME_CHANCE = 0.6; // themes start after the proving grounds; share of plain table nodes that get one
+const THEME_FROM_FLOOR = SIMPLE_FLOORS, THEME_CHANCE = 0.6; // themes start after the proving grounds; share of plain table nodes that get one
 // Ball types: owned for the run (RUN.ballTypes); each new ball takes the next type in turn. Bought from the Merchant or won after battles.
 // edge: encounter themes where this ball has an advantage. Each hero's flippers love one type (CHARACTERS[].ballLove; PinTable.typeFlip).
 const BALL_TYPES = {
@@ -557,7 +596,8 @@ const GLOSSARY = [
   { re: /poison/i, name: 'Poison', text: 'Each hit adds a stack. Every 2s the enemy takes damage based on its stacks, then loses one.' },
   { re: /frozen|freezes?\b/i, name: 'Frozen', text: 'Frozen enemies stop moving and their attack timer pauses. A frozen ball hangs in place.' },
   { re: /supercharge/i, name: 'Supercharge', text: 'A glowing purple ball that scores extra for a few seconds.' },
-  { re: /quick escape/i, name: 'Quick Escape', text: 'For 5 seconds after completing the quest, cashing out takes only 2.5s instead of 10s.' },
+  { re: /quick escape/i, name: 'Quick Escape', text: `Leave as soon as the main quest is done, instead of playing on: out at once, +${QUICK_REWARD.gold} gold and +${QUICK_REWARD.heal} HP.` },
+  { re: /score gold/i, name: 'Score Gold', text: `Winning a table pays 1 gold for every ${SCORE_GOLD.per.toLocaleString()} points you scored on it, up to ${SCORE_GOLD.max}.` },
   { re: /glory gold|\bglory\b/i, name: 'Glory Gold', text: 'Points scored after the quest is complete turn into gold when you leave.' },
   { re: /linger(ing)?/i, name: 'Lingering', text: 'Staying on a table after the quest is complete drains 1 HP every few seconds.' },
   { re: /cash(es|ing)? out/i, name: 'Cash Out', text: 'Leave a battle once its quest is complete. The ball stays live during the countdown, and if it drains, it\'s lost.' },
