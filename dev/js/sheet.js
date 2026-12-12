@@ -17,7 +17,7 @@ const SHEET = [
   ['✨ Tempo', 'Mult: every point you score is multiplied by it.', [
     ['mult', 'Base Mult', v => '×' + v.toFixed(2), v => `Every point you score is ×${v.toFixed(2)}, before combos. 1,000 points from a bumper chain becomes ${fmtN(Math.round(1000 * v))}.`]]],
   ['🎯 Precision', 'Skill shots.', [
-    ['skillBand', 'Skill-shot window', v => '×' + v.toFixed(2), v => `The plunger's Perfect Start band is ${Math.round(0.14 * v * 100)}% of the plunger's travel wide (base 14%).`],
+    ['skillBand', 'Skill-shot window', v => '×' + v.toFixed(2), v => `The plunger's Perfect Start band is ${Math.round(0.07 * v * 100)}% of the plunger's travel wide (base 7%).`],
     ['perfect', 'Perfect Start reward', fmtN, v => `A Perfect Start scores ${fmtN(v)} points.`],
     ['multReq', 'Easier Mult bonuses', v => '×' + v.toFixed(2), v => `Hit-count targets for Mult bonuses are ${Math.round(v * 100)}% of normal${v < 1 ? ' (easier; a lane set also needs one lane fewer)' : ''}.`, { onlyIfChanged: true }]]],
   ['🎒 Health and gear', 'What you carry.', [

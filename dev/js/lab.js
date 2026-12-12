@@ -50,9 +50,10 @@ function labBattle(zone, layout) {
   if (!RUN || !RUN.lab) kitLoad(LAB.kit);
   RUN.act = LAB.act; RUN.hp = RUN.maxHp;
   const boss = LAB.type === 'boss' ? [].concat(BOSSES[LAB.act - 1] || BOSSES[0])[0] : null; // the act's (first) boss
-  const n = { lab: true, type: LAB.type, zone, layout, floor: (LAB.act - 1) * 4 + 1, act: LAB.act, target: 20000, skill: Math.random() < 0.5 ? 'power' : 'lane',
+  const n = { lab: true, type: LAB.type, zone, layout, floor: (LAB.act - 1) * 4 + 1, act: LAB.act, target: 20000, skill: 'power',
     bossName: boss ? boss.name : undefined, bossKind: boss && boss.kind || null,
     chapters: boss && boss.kind === 'glutton' ? [{ kind: 'glutton', n: 10, label: 'Pound The Glutton 10 times', icon: '👄' }] : [{ kind: 'enemy', n: 8, label: 'Slay 8 ' + ZONES[zone].enemy.name + 's', icon: '⚔' }] };
+  n.side = genSideQuest(n); // the bonus word, as in a real run
   if (LAB.type !== 'boss') { // battle theme and stacked levels
     if (THEMES[LAB.theme]) { n.theme = LAB.theme; n.chapters = genChapters(n); }
     if (LAB.levels > 1) { n.screens = LAB.levels; n.stackKeys = [layout, ...LAB.stack.slice(1)]; }

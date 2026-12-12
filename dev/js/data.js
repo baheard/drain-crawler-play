@@ -20,6 +20,10 @@ const RAMPS_FROM = [3, 6];      // ramps arrive with progress: floors 0-2 plain,
 const PROVING_GROUNDS = 2;        // first N battles: unlimited kickbacks both sides, drains cost nothing
 const VOLT_HITS = 3; // lightning coat (mountain ramps): monster hits it lasts, each arcing to two more monsters
 const MUD_LEVELS = 3, MUD_DRAG = 0.35; // mud status: any pass through a patch coats the ball back to MUD_LEVELS; each flipper hit knocks off one level; drag per level per second (× hazardScale)
+const LETTER_OFF_FROM_ACT = 2;     // from this act on, hitting a lit bonus-word letter again turns it off
+const LETTER_OFF_GRACE = 0.8;      // seconds after a letter lights (or goes off) before another hit can flip it, so one bounce doesn't undo it
+const BAND_HALF = 0.035;           // later balls: the plunger's Perfect Start band is 2x this wide (7% of the travel), before Steady Hand
+const GOLF_UP = 0.9, GOLF_DOWN = 1.2, GOLF_ZONE = 0.1, GOLF_HALF = 0.07; // first ball's golf meter: rise/fall speed per second, gold zone centre and half-width
 const SEALED_ACTS = 1;            // in acts 1..N the outlanes are sealed: balls can only drain down the center
 const CHAOS_FROM_ACT = 3;         // from this act on, every battle gets a random curse
 // Focus (slow-mo to pick items). Per act: [time speed while focused, real seconds it lasts]. Cooldown between uses.
@@ -147,6 +151,11 @@ const RELICS = {
   // --- Perfect Start build ---
   opening_gambit: { name: 'Opening Gambit', icon: '♞', rarity: 'uncommon', tag: 'Perfect Start', desc: 'A Perfect Start also gives ×2 points for 15s.', onPerfect: g => g.buff('gambit', 15), scoreMult: g => g.buffs.gambit > 0 ? 2 : 1 },
   steady_hand: { name: 'Steady Hand', icon: '🎯', rarity: 'common', tag: 'Perfect Start', desc: 'Perfect Start power bands are 60% wider and pay +1500 points.', onGain: s => { s.skillBand *= 1.6; s.perfect += 1500; } },
+  // --- Bonus Word build ---
+  well_read: { name: 'Well Read', icon: '📖', rarity: 'uncommon', tag: 'Bonus Word', desc: 'Spelling the bonus word also gives +1 Mult and 25 gold.', onSpell: g => { g.addMult(1, 'WELL READ'); g.addGold(25); } },
+  quick_study: { name: 'Quick Study', icon: '✒', rarity: 'common', tag: 'Bonus Word', desc: 'Each bonus-word letter you light gives +0.2 Mult.', onLetter: g => g.addMult(0.2) },
+  bookmark: { name: 'Bookmark', icon: '🔖', rarity: 'uncommon', tag: 'Bonus Word', desc: 'Lit bonus-word letters never switch off.', keepLetters: () => true },
+  lexicon: { name: 'Lexicon', icon: '📚', rarity: 'rare', tag: 'Bonus Word', desc: 'Spelling the bonus word heals 15 HP and launches a bonus ball.', onSpell: g => { g.heal(15); g.spawnBall(); } },
   first_blood: { name: 'First Blood', icon: '🩸', rarity: 'uncommon', tag: 'Perfect Start', desc: 'A Perfect Start launches a bonus ball.', onPerfect: g => g.spawnBall() },
 };
 
@@ -384,7 +393,7 @@ const CHARACTERS = {
 
 // ===== Deadpan epic flavor. The world takes this extremely seriously. =====
 const LORE = {
-  title: 'The Prophecy foretold a hero who would face the darkness with two flippers and a single steel sphere. No one questioned this. You will not either.',
+  title: 'The Prophecy foretold a hero who would face the darkness with two flippers and a sphere of unlimited power. No one questioned this. You will not either.',
   chars: {
     bruiser: 'Raised in the mountain clans, where outlanes are considered a form of cowardice. Has never once let a ball drain without a kickback, and is quietly furious about it.',
     trickster: 'A master thief who once stole a 4× multiplier from the King\'s own bumper. The guards are still looking for it.',
@@ -558,7 +567,7 @@ const GLOSSARY = [
   { re: /\bfocus\b/i, name: 'Focus', text: 'Slow time to pick an item (E). Shorter each act, 12s cooldown.' },
   { re: /\bpaddle hero(es)?\b|\bpaddles?\b/i, name: 'Paddle', text: 'A paddle hero\'s flippers are their weapon and their identity: each paddle changes how the flippers behave.' },
   { re: /\bvenom(ed)?\b/i, name: 'Venom', text: 'A venomed ball adds poison and burn to every enemy it hits.' },
-  { re: /perfect starts?|skill shots?/i, name: 'Perfect Start', text: 'A skill shot on every launch: hit the gold ★ lane, make a full orbit, or release the plunger inside the gold band (depends on the battle). Pays points and +0.5 Mult.' },
+  { re: /perfect starts?|skill shots?/i, name: 'Perfect Start', text: 'A skill shot on every launch. First ball of a battle: press launch to start the meter, again to set power, and a third time inside the gold zone as it swings back. Later balls: hold launch and release inside the narrow gold band. Pays points and +0.5 Mult.' },
   { re: /\bcurses?\b/i, name: 'Curse', text: 'A battle modifier that makes the table harder.' },
   { re: /\bshrink(s|ing)?\b|\bshrunk(en)?\b/i, name: 'Shrink', text: 'A witch\'s green spell. If it reaches a flipper, that flipper is shorter for a few seconds. Block it with the ball.' },
   { re: /\bhermit crabs?\b/i, name: 'Hermit crab', text: 'Hit it in its soft front. The shell on its back blocks hits and cracks after a few. Its swinging claw swats the ball away with spin.' },

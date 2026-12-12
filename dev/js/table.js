@@ -768,9 +768,10 @@ class PinTable {
     this.reflect = false; this.dmgTaken = 1; this.drainHeals = 0; this.enemyDmg = 3 + (node.floor || 0) * 0.7;
     this.elem = { chain: 0, burn: false, poison: false, frost: false };
     this.abilityCd = 0; this.wind = 0;
-    // Perfect Start (skill shot): one kind per battle. lane = roll the gold lane on launch; orbit = full orbit on launch; power = release the plunger inside the gold band.
-    { const kinds = ['power']; if ((this.L.lanes || []).length > 1) kinds.push('lane', 'lane');
-      this.skill = { kind: node.skill || kinds[Math.floor(Math.random() * kinds.length)], lane: 0, band: 0.6, armed: 0, perfects: 0 }; }
+    // Perfect Start (skill shot). First ball of the table: a golf-style 3-press meter (start, set power, stop it in the gold zone as it swings back).
+    // Every later ball: hold the plunger and release it inside the narrow gold band. (lane/orbit kinds only if a node asks for them.)
+    { this.skill = { kind: node.skill || 'power', lane: 0, band: 0.6, armed: 0, perfects: 0 };
+      this.golf = { done: this.skill.kind !== 'power', phase: 0, pos: 0, power: 0 }; }
     this.plunge = { held: false, charge: 0 };
     // HP: floor 0 dies to any hit; by late Act 1 a moderate hit needs two, a fast one still one-shots.
     this.enemyHp = Math.round(4 + 0.8 * (node.floor || 0));
@@ -861,8 +862,10 @@ class PinTable {
     const gate = seg(425, 258, 460, 224, { oneWay: true, kind: 'gate' });
     { const dx = gate.bx - gate.ax, dy = gate.by - gate.ay, l = Math.hypot(dx, dy); gate.nx = dy / l; gate.ny = -dx / l; if (gate.ny > 0) { gate.nx *= -1; gate.ny *= -1; } }
     const m = x => 445 - x, D = this.low = (this.L.low || 0) + EXT; // layout low: N moves the flippers, slings and inlanes N units down the table, for more playfield
+    this.inlanes = [];
     for (const side of [1, -1]) {
       const X = x => side === 1 ? x : m(x);
+      this.inlanes.push({ x: X(75), y: 592 + D, kind: 'inlane', cool: 0 }); // rollover in the inlane (the channel between the outlane wall and the sling that feeds the flipper)
       poly([[X(60), 555 + D], [X(60), 640 + D], [X(157), 706 + D]]); // ends over the pivot cap so the ball can't perch on it
       seg(X(60), 640 + D, X(60), TH + 40);
       seg(X(90), 560 + D, X(90), 632 + D); seg(X(90), 632 + D, X(132), 660 + D);
@@ -1210,18 +1213,23 @@ class PinTable {
   spellPos(o) { return o.ax !== undefined ? [(o.ax + o.bx) / 2, (o.ay + o.by) / 2] : [o.x, o.y]; }
   spellLamp(o) { const [x, y] = this.spellPos(o); /* where its lamp insert sits on the playfield: just below a bumper, lane or saucer; just inboard of a side target */
     if (o.ax !== undefined) return [x + (x < 222 ? 22 : -22), y]; return [x, y + (o.r ? o.r + 14 : 18)]; }
+  lettersFlip() { return ((this.node && this.node.act) || this.run.act || 1) >= LETTER_OFF_FROM_ACT && !this.fire('keepLetters'); }
   spellSetup() {
     const sq = this.side; this.spellTargets = []; if (!sq || !sq.spell) return;
     const kinds = [this.circles.filter(c => c.kind === 'bumper'), this.walls.filter(w => w.kind === 'standup'), this.walls.filter(w => w.kind === 'drop'), this.lanes, this.saucers].map(a => a.slice().sort(() => Math.random() - 0.5)).filter(a => a.length);
-    const pick = []; for (let k = 0; pick.length < 12 && kinds.some(a => a.length); k++) { const a = kinds[k % kinds.length]; if (a.length) pick.push(a.pop()); } /* round-robin so the letters spread over different parts */
+    const pick = (this.inlanes || []).slice(0, 2); /* two letters always sit in the inlanes */ for (let k = 0; pick.length < 12 && kinds.some(a => a.length); k++) { const a = kinds[k % kinds.length]; if (a.length) pick.push(a.pop()); } /* round-robin so the letters spread over different parts */
     if (pick.length < sq.word.length) { const w = SPELL_WORDS.flat().filter(x => x.length <= pick.length); if (!w.length) { this.side = null; return; } sq.word = rnd(w); sq.n = sq.word.length; sq.label = 'Spell ' + sq.word; }
-    pick.slice(0, sq.n).forEach((o, i) => { o.letter = sq.word[i]; o.letterLit = false; o.letterScreen = this.level || 0; this.spellTargets.push(o); }); sq.got = 0;
+    pick.slice(0, sq.n).sort(() => Math.random() - 0.5).forEach((o, i) => { o.letter = sq.word[i]; o.letterLit = false; o.letterScreen = this.level || 0; this.spellTargets.push(o); }); sq.got = 0;
   }
   spellHit(o) {
-    const sq = this.side; if (!o || !o.letter || o.letterLit || !sq || !sq.spell || sq.done || this.over) return;
-    o.letterLit = true; o.letterT = this.time; sq.got++; sq.litT = this.time; const [x, y] = this.spellPos(o);
-    this.float(o.letter + '!', x, y - 26, '#ffd36a');
-    if (sq.got >= sq.n) { sq.done = true; const rw = SIDE_REWARDS.find(r => r.id === sq.reward); if (rw) rw.give(this); if (!(this.won && this.time - this.wonAt < 0.1)) this.banner('BONUS: ' + sq.word + ' SPELLED!'); }
+    const sq = this.side; if (!o || !o.letter || !sq || !sq.spell || sq.done || this.over) return;
+    const [x, y] = this.spellPos(o);
+    if (o.letterLit) { /* from Act 2 on, hitting a lit letter again turns it off (not straight after it lit, and not with Bookmark) */
+      if (!this.lettersFlip() || this.time - (o.letterT || -9) < LETTER_OFF_GRACE) return;
+      o.letterLit = false; o.letterT = this.time; sq.got--; this.float(o.letter + ' OFF', x, y - 26, '#f88'); return; }
+    o.letterLit = true; o.letterT = this.time; sq.got++; sq.litT = this.time;
+    this.float(o.letter + '!', x, y - 26, '#ffd36a'); this.fire('onLetter', o);
+    if (sq.got >= sq.n) { sq.done = true; this.fire('onSpell'); const rw = SIDE_REWARDS.find(r => r.id === sq.reward); if (rw) rw.give(this); if (!(this.won && this.time - this.wonAt < 0.1)) this.banner('BONUS: ' + sq.word + ' SPELLED!'); }
   }
 
   // ---------- encounter themes (THEMES in data.js): pieces on the board and the rules that make each battle about something ----------
@@ -1723,6 +1731,9 @@ class PinTable {
     if (this.comboT > 0) { this.comboT -= dt; if (this.comboT <= 0) this.combo = 0; }
     if (this.shake > 0) this.shake -= rdt; if (this.pilotHit > 0) this.pilotHit -= rdt;
     if (this.plunge.held) this.plunge.charge = Math.min(1, this.plunge.charge + rdt * 1.2);
+    { const G = this.golf; if (G && G.phase === 1) { G.pos = Math.min(1, G.pos + rdt * GOLF_UP); this.plunge.charge = G.pos; if (G.pos >= 1) { G.phase = 2; G.power = 1; } }
+      else if (G && G.phase === 2) { G.pos -= rdt * GOLF_DOWN; this.plunge.charge = G.power; if (G.pos < -0.06) this.golfLaunch(false); } }
+    for (const l of this.inlanes || []) if (l.cool > 0) l.cool -= dt;
     for (const s of this.walls) { if (s.flash > 0) s.flash -= dt; if (s.cool > 0) s.cool -= dt; }
     for (const c of this.circles) { if (c.flash > 0) c.flash -= dt; if (c.cool > 0) c.cool -= dt; if (c.pop > 0) c.pop -= dt; if (c.star > 0) c.star -= dt; }
     for (const p of this.bumpSparks) { const d = Math.exp(-3.5 * dt); p.vx *= d; p.vy *= d; p.x += p.vx * dt; p.y += p.vy * dt; p.life -= dt; } this.bumpSparks = this.bumpSparks.filter(p => p.life > 0);
@@ -1959,6 +1970,7 @@ class PinTable {
     }
   }
   sensors(b, ox, oy) {
+    for (const l of this.inlanes || []) if (l.cool <= 0 && Math.abs(b.x - l.x) < 15 && Math.abs(b.y - l.y) < 18) { l.cool = 0.6; this.spellHit(l); }
     for (const l of this.lanes) {
       if (l.cool <= 0 && Math.hypot(b.x - l.x, b.y - l.y) < 13) {
         l.cool = 0.5;
@@ -2019,14 +2031,14 @@ class PinTable {
       }
       f.pressed = down; for (const u of this.flippers) if (u.up) u.pressed = (u.side === 1) === (which === 'left') ? down : u.pressed;
     } else if (which === 'plunge') {
+      if (this.golfOn()) { if (down) this.golfPress(); return; }
       if (down) { this.plunge.held = true; }
       else if (this.plunge.held) {
         this.plunge.held = false;
         for (const b of this.balls) if (b.inLane() && b.y > 740 + EXT && Math.abs(b.vy) < 300 && b.auto < 0) {
-          b.vy = -(1100 + 750 * this.plunge.charge); this.sfx('launch', 0.4 + 0.6 * this.plunge.charge, b.x);
+          this.launchBall(b, this.plunge.charge);
           if (this.skill.kind === 'power') { if (Math.abs(this.plunge.charge - this.skill.band) <= this.bandHalf()) this.perfectStart(b); else this.float('perfect start missed', 442, 700, 'rgba(255,255,255,0.5)'); }
           else this.skill.armed = this.skill.kind === 'orbit' ? 2.5 : 3.5;
-          if (this.saveArmed) { this.saveArmed = false; this.saveUntil = this.time + this.ballSaveTime; }
         }
         this.plunge.charge = 0;
       }
@@ -2047,7 +2059,26 @@ class PinTable {
     if (this.run.gadget) it.push({ type: 'gadget', icon: GADGETS[this.run.gadget].icon, name: GADGETS[this.run.gadget].name });
     return it;
   }
-  bandHalf() { return 0.07 * (this.s.skillBand || 1); }
+  bandHalf() { return BAND_HALF * (this.s.skillBand || 1); }
+  launchBall(b, charge) {
+    b.vy = -(1100 + 750 * charge); this.sfx('launch', 0.4 + 0.6 * charge, b.x);
+    if (this.saveArmed) { this.saveArmed = false; this.saveUntil = this.time + this.ballSaveTime; }
+  }
+  // golf-style opening launch: press 1 starts the marker, press 2 sets the power, press 3 must stop it in the gold zone on its way back
+  golfOn() { return this.golf && !this.golf.done && this.skill.kind === 'power' && this.ballWaiting(); }
+  golfHalf() { return GOLF_HALF * (this.s.skillBand || 1); }
+  golfPress() {
+    const G = this.golf;
+    if (G.phase === 0) { G.phase = 1; G.pos = 0; }
+    else if (G.phase === 1) { G.phase = 2; G.power = Math.max(0.2, G.pos); }
+    else this.golfLaunch(Math.abs(G.pos - GOLF_ZONE) <= this.golfHalf());
+  }
+  golfLaunch(hit) {
+    const G = this.golf; G.done = true; G.phase = 0;
+    const b = this.balls.find(x => x.inLane() && x.y > 740 + EXT && x.auto < 0); this.plunge.charge = 0; if (!b) return;
+    this.launchBall(b, G.power);
+    if (hit) this.perfectStart(b); else this.float('perfect start missed', 442, 700, 'rgba(255,255,255,0.5)');
+  }
   setupSkill() {
     const sk = this.skill; sk.armed = 0;
     if (sk.kind === 'lane') sk.lane = Math.floor(Math.random() * this.lanes.length);
@@ -2071,20 +2102,48 @@ class PinTable {
     this.focusT = this.focusDur; this.focusCd = FOCUS_COOLDOWN;
   }
   ballWaiting() { return this.balls.some(b => b.inLane() && b.y > 740 + EXT && b.auto < 0); }
-  togglePause() { if (this.over) return; this.paused = !this.paused; this.renderPause(); }
+  togglePause() { if (this.over) return; this.paused = !this.paused; this.showRules = false; this.renderPause(); }
+  // the table's rules page (pause, then R): what this table has, its objectives and how to finish them, built from the live table
+  rulesHtml() {
+    const L = this.L, th = THEMES[this.node.theme], li = a => a.filter(Boolean).map(x => `<li>${x}</li>`).join(''), act = (this.node && this.node.act) || this.run.act || 1;
+    const clean = s => esc(String(s).replace(/\s*\(.*?\)/g, ''));
+    const main = this.chapters.map((c, i) => `${this.chapters.length > 1 ? `<b>Part ${i + 1}:</b> ` : ''}${clean(c.label)} <small>(${Math.min(c.got, c.n)}/${c.n})</small>`);
+    const sq = this.side, G = this.golf, sk = this.skill;
+    const bonus = !sq ? null : sq.spell ? [`Spell <b>${esc(sq.word)}</b>. Each letter sits on a part of the table, two of them in the inlanes by the flippers. Hit that part to light the letter. The letters can be lit in any order.`,
+        this.lettersFlip() ? `<b>Act ${act}:</b> hitting a lit letter again turns it <b>off</b>.` : act < LETTER_OFF_FROM_ACT ? `Act ${act}: lit letters stay lit. From Act ${LETTER_OFF_FROM_ACT} on, hitting a lit letter again turns it off.` : `Your Bookmark keeps lit letters lit.`,
+        `Reward: ${esc(sq.rewardLabel || '')}${sq.done ? ' <b>(done)</b>' : ''}`] : [`${clean(sq.label)} <small>(${Math.min(sq.got, sq.n)}/${sq.n})</small>`, `Reward: ${esc(sq.rewardLabel || '')}`];
+    const perfect = sk.kind !== 'power' ? [sk.kind === 'lane' ? 'Launch the ball into the glowing gold ★ lane. The flippers move which lane is gold.' : 'Launch the ball and make a full orbit.']
+      : [G && !G.done ? '<b>First ball (now):</b> press Space to start the meter, press again to set the power, then press a third time while the marker is in the gold zone as it swings back.' : 'First ball: the three-press golf meter (used).',
+         'Every later ball: hold Space and let go while the plunger marker is inside the narrow gold band.', 'Pays points and +0.5 Mult for this battle.'];
+    const bumpers = this.circles.filter(c => c.kind === 'bumper').length, stand = this.walls.filter(w => w.kind === 'standup').length, drops = this.banks.reduce((n, b) => n + b.targets.length, 0);
+    const parts = [bumpers && `${bumpers} bumpers`, this.lanes.length && `${this.lanes.length} top lanes: light them all for bonus Mult. The flippers shift which lanes are lit.`, drops && `${drops} drop targets in ${this.banks.length} bank${this.banks.length > 1 ? 's' : ''}`,
+      stand && `${stand} standup targets`, this.saucers.length && `${this.saucers.length} saucer${this.saucers.length > 1 ? 's' : ''} (each pays 2 gold)`, this.spinners.length && `${this.spinners.length} spinner${this.spinners.length > 1 ? 's' : ''}`,
+      (this.ramps || []).length && `${this.ramps.length} ramp${this.ramps.length > 1 ? 's' : ''}`, this.sealed ? 'Outlanes are sealed this act: a ball can only drain down the middle.' : 'Outlanes are open: a ball that falls down the far left or right drains unless a kickback saves it.'];
+    return `<div class="pm-rules"><h3>📜 ${esc((L && L.name) || 'This table')}${th ? ` · ${th.icon} ${esc(th.name)}` : ''}</h3>
+      <h4>🏁 Main quest</h4>${th ? `<p>${esc(th.desc)}</p>` : ''}<ul>${li(main)}</ul><p>Finish it, then press <kbd>C</kbd> to escape.</p>
+      ${bonus ? `<h4>🔤 Bonus side quest</h4><ul>${li(bonus)}</ul>` : ''}
+      ${this.sigil ? `<h4>✦ Wizard sigil</h4><ul>${li([clean(this.sigil.label)])}</ul>` : ''}
+      <h4>★ Perfect Start</h4><ul>${li(perfect)}</ul>
+      <h4>🧭 On this table</h4><ul>${li(parts)}</ul></div>`;
+  }
   // DOM pause menu over the table: big readable item cards you can click to use.
   renderPause() {
     const wrap = this.cv && this.cv.parentNode; if (!wrap) return;
-    let el = wrap.querySelector('.pausemenu');
+    let el = document.querySelector('.pausemenu');
     if (!this.paused || this.over) { if (el) el.remove(); return; }
-    if (!el) { el = document.createElement('div'); el.className = 'pausemenu'; wrap.appendChild(el); }
+    if (!el) { el = document.createElement('div'); el.className = 'pausemenu'; }
+    const scr = document.getElementById('scr'), pix = scr && getComputedStyle(scr).display !== 'none' && getComputedStyle(scr).visibility !== 'hidden'; /* pixel view: its screen sits above the app, so the menu goes on top of it */
+    if (pix) { const r = scr.getBoundingClientRect(); if (el.parentNode !== document.body) document.body.appendChild(el); Object.assign(el.style, { position: 'fixed', inset: 'auto', left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px', zIndex: 7 }); }
+    else { if (el.parentNode !== wrap) wrap.appendChild(el); el.removeAttribute('style'); }
     const it = this.items();
     const cards = it.map(x => {
             const key = x.type === 'potion' ? x.i + 1 : 'Q';
       const tip = x.type === 'potion' ? tipFor.potion(this.run.potions[x.i]) : tipFor.gadget(this.run.gadget);
       return `<button class="pitem ${x.type}" data-t="${x.type}" data-i="${x.i ?? ''}" data-tip="${esc(tip)}"><span class="picon">${x.icon}</span><span class="pname">${x.name}</span><kbd>${key}</kbd></button>`;
     }).join('');
-    el.innerHTML = `<div class="pm-box"><div class="pm-head"><b>⏸ Paused</b><span>${feedbackBtn('fb-pause')} <button class="pm-resume">▶ Resume <kbd>Space</kbd></button></span></div>
+    if (this.showRules) { el.innerHTML = `<div class="pm-box"><div class="pm-head"><b>📜 Table rules</b><span><button class="pm-back">◀ Back <kbd>R</kbd></button> <button class="pm-resume">▶ Resume <kbd>Space</kbd></button></span></div>${this.rulesHtml()}</div>`;
+      el.querySelector('.pm-back').onclick = () => { this.showRules = false; this.renderPause(); }; el.querySelector('.pm-resume').onclick = () => this.togglePause(); return; }
+    el.innerHTML = `<div class="pm-box"><div class="pm-head"><b>⏸ Paused</b><span>${feedbackBtn('fb-pause')} <button class="pm-rulesbtn">📜 Rules <kbd>R</kbd></button> <button class="pm-resume">▶ Resume <kbd>Space</kbd></button></span></div>
       ${it.length ? `<div class="pm-items">${cards}</div>` : '<p class="pm-sub">No items left.</p>'}
       <div class="pm-toggles"><label><input type="checkbox" id="tg-dmg"${SETTINGS.dmgNums ? ' checked' : ''}> Damage numbers</label><label><input type="checkbox" id="tg-hp"${SETTINGS.hpBars ? ' checked' : ''}> Health bars</label><label><input type="checkbox" id="tg-gore"${SETTINGS.gore ? ' checked' : ''}> Blood</label>${feat('sound') && window.soundOut ? `<label><input type="checkbox" id="tg-snd"${soundOut.muted ? '' : ' checked'}> Sound</label>` : ''}</div>
       <details class="pm-keys-wrap"${this.showKeys ? ' open' : ''}><summary>Controls</summary><div class="pm-keys">
@@ -2092,7 +2151,7 @@ class PinTable {
         <div><kbd>Space</kbd><kbd>↓</kbd> Launch (hold)</div><div><kbd>X</kbd><kbd>↑</kbd> Shake</div>
         <div><kbd>E</kbd> Focus slow-mo</div><div><kbd>Enter</kbd> Use selected item</div>
         <div><kbd>1</kbd>–<kbd>5</kbd> Potions · <kbd>Q</kbd> Gadget</div><div><kbd>C</kbd> Cash out</div>
-        <div><kbd>Space</kbd><kbd>P</kbd><kbd>Esc</kbd> Pause</div>
+        <div><kbd>Space</kbd><kbd>P</kbd><kbd>Esc</kbd> Pause</div><div><kbd>R</kbd> Table rules (while paused)</div>
       </div></details></div>`;
     el.querySelector('#tg-dmg').onchange = ev => { SETTINGS.dmgNums = ev.target.checked; saveSettings(); };
     if (el.querySelector('#tg-snd')) el.querySelector('#tg-snd').onchange = ev => setSoundOut({ muted: !ev.target.checked });
@@ -2100,6 +2159,7 @@ class PinTable {
     el.querySelector('#tg-hp').onchange = ev => { SETTINGS.hpBars = ev.target.checked; saveSettings(); };
     el.querySelector('details').ontoggle = ev => { this.showKeys = ev.target.open; };
     el.querySelector('.pm-resume').onclick = () => this.togglePause();
+    el.querySelector('.pm-rulesbtn').onclick = () => { this.showRules = true; this.renderPause(); };
     el.querySelectorAll('.pitem').forEach(b => b.onclick = () => { if (b.dataset.t === 'potion') this.usePotion(+b.dataset.i); else this.useGadget(); this.renderPause(); });
   }
   useGadget() {
@@ -2119,6 +2179,8 @@ class PinTable {
       else if (e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); this.useSelected(); }
       else if (e.code === 'KeyE' || e.code === 'KeyF') this.focus();
       else if (e.code === 'KeyC') this.cashOut();
+      else if (e.code === 'KeyR' && this.paused) this.showRules = !this.showRules;
+      else if (e.code === 'Escape' && this.paused && this.showRules) this.showRules = false;
       else if (e.code === 'KeyP' || e.code === 'Escape') this.togglePause();
       if (this.paused) this.renderPause();
     };
@@ -2455,13 +2517,16 @@ class PinTable {
     { const sk = this.skill, ready = this.balls.some(b => b.inLane() && b.y > 740 + EXT && b.auto < 0), pulse = 0.5 + 0.5 * Math.sin(this.time * 8);
       if (sk.kind === 'lane' && this.lanes[sk.lane] && (ready || sk.armed > 0)) { const l = this.lanes[sk.lane]; ctx.strokeStyle = `rgba(255,210,60,${0.5 + 0.5 * pulse})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(l.x, l.y, 13 + pulse * 3, 0, 7); ctx.stroke(); ctx.fillStyle = '#fd3'; ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.fillText('★', l.x, l.y - 18); }
       if (sk.kind === 'orbit' && (ready || sk.armed > 0)) { ctx.fillStyle = `rgba(255,210,60,${0.5 + 0.5 * pulse})`; ctx.font = 'bold 12px system-ui'; ctx.textAlign = 'center'; ctx.fillText('★ ORBIT ★', 240, 70); }
+      const G = this.golf, golf = G && !G.done && sk.kind === 'power';
       if (sk.kind === 'power' && ready) {
-        const x = 464, top = 600, h = 190, bh = this.bandHalf();
+        const x = 464, top = 600, h = 190, c = golf ? GOLF_ZONE : sk.band, bh = golf ? this.golfHalf() : this.bandHalf();
         ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(x, top, 10, h);
-        ctx.fillStyle = 'rgba(255,210,60,0.75)'; ctx.fillRect(x, top + h * (1 - sk.band - bh), 10, h * bh * 2);
-        ctx.fillStyle = '#fff'; ctx.fillRect(x - 2, top + h * (1 - this.plunge.charge) - 1, 14, 3);
+        ctx.fillStyle = 'rgba(255,210,60,0.75)'; ctx.fillRect(x, top + h * (1 - c - bh), 10, h * bh * 2);
+        if (golf && G.phase === 2) { ctx.fillStyle = '#8cf'; ctx.fillRect(x - 2, top + h * (1 - G.power) - 1, 14, 2); }
+        ctx.fillStyle = '#fff'; ctx.fillRect(x - 2, top + h * (1 - (golf ? (G.phase ? G.pos : 0) : this.plunge.charge)) - 1, 14, 3);
       }
-      if (ready) { ctx.fillStyle = 'rgba(255,210,60,0.8)'; ctx.font = 'bold 10px system-ui'; ctx.textAlign = 'center'; ctx.fillText(sk.kind === 'lane' ? 'PERFECT START: ★ lane' : sk.kind === 'orbit' ? 'PERFECT START: orbit' : 'PERFECT START: release in gold', 380, 590); } }
+      if (ready) { ctx.fillStyle = 'rgba(14,8,24,0.85)'; ctx.fillRect(112, 445, 220, 46); ctx.fillStyle = '#fd3'; ctx.font = 'bold 15px system-ui'; ctx.textAlign = 'center'; ctx.fillText('★ PERFECT START ★', 222, 464);
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 12px system-ui'; ctx.fillText(golf ? (G.phase === 0 ? 'Press Space to start the meter' : G.phase === 1 ? 'Press again to set the power' : 'Press again in the gold zone!') : sk.kind === 'lane' ? 'Launch into the gold ★ lane' : sk.kind === 'orbit' ? 'Launch and make a full orbit' : 'Hold Space, let go in the gold', 222, 482); } }
     // item bar in the dead space under the left inlane guide
     { const it = this.items();
       if (this.focusT > 0) { ctx.fillStyle = 'rgba(60,120,255,0.12)'; ctx.fillRect(0, 0, TW, TH); ctx.fillStyle = '#8cf'; ctx.font = 'bold 14px "Fredoka", system-ui'; ctx.fillText('FOCUS ' + this.focusT.toFixed(1), 222, 660); }

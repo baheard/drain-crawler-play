@@ -799,6 +799,19 @@
         const m = frame.mouse; if (m) for (const [tx, ty, tw, th, tip] of frame.tips) if (m.x >= tx && m.x < tx + tw && m.y >= ty && m.y < ty + th) { /* short hover label */
           const w = tip.length * 5 + 8, lx = Math.max(2, Math.min(PW - w - 2, tx + 7 - w / 2)), ly = ty + th + 2; R(lx - 1, ly - 1, w + 2, 13, '#c8a0ff'); R(lx, ly, w, 11, '#120a1c'); pxText(tip, lx + w / 2, ly + 2, '#fff', 8, 'center'); } }
     }
+    { const sk = g.skill, G = g.golf; /* PERFECT START prompt: big and plain while the ball sits on the plunger, with its meter */
+      if (sk && !g.over && !g.paused && g.ballWaiting && g.ballWaiting()) {
+        const golf = G && !G.done && sk.kind === 'power', w = 204, h = 46, q = pr(222, 470 + EXT), x0 = Math.round(PW / 2 - w / 2), y0 = Math.round(q.y - h / 2);
+        R(x0 - 1, y0 - 1, w + 2, h + 2, P.gold[2]); R(x0, y0, w, h, 'rgba(14,8,24,.9)');
+        pxText('★ PERFECT START ★', PW / 2, y0 + 3, P.gold[2], 8, 'center');
+        const line = golf ? (G.phase === 0 ? 'PRESS SPACE TO START THE METER' : G.phase === 1 ? 'PRESS AGAIN TO SET THE POWER' : 'PRESS AGAIN IN THE GOLD ZONE!') : sk.kind === 'power' ? 'HOLD SPACE, LET GO IN THE GOLD' : sk.kind === 'lane' ? 'LAUNCH INTO THE GOLD ★ LANE' : 'LAUNCH AND MAKE A FULL ORBIT';
+        pxText(line, PW / 2, y0 + 15, '#fff', 8, 'center');
+        if (sk.kind === 'power') { const bx = x0 + 10, bw = w - 20, by = y0 + 31, f = v => bx + Math.round(bw * Math.max(0, Math.min(1, v)));
+          R(bx - 1, by - 1, bw + 2, 10, P.ink); R(bx, by, bw, 8, '#2a2036');
+          const c = golf ? GOLF_ZONE : sk.band, hw = golf ? g.golfHalf() : g.bandHalf(); R(f(c - hw), by, Math.max(2, f(c + hw) - f(c - hw)), 8, P.gold[2]);
+          if (golf && G.phase === 2) R(f(G.power) - 1, by - 2, 2, 12, '#8cf'); /* the power you set */
+          R(f(golf ? (G.phase ? G.pos : 0) : g.plunge.charge) - 1, by - 3, 3, 14, '#fff'); }
+      } }
     const bn = !(g.won && !g.over) && g.banners && g.banners[0]; if (bn && bn.text) { // banners sit above the table (on the back wall), never over the ball
       // drawn like a hand-inked parchment scroll: it unrolls from the middle, its inked edges wobble ("boil") a few times a second,
       // the words stamp down big and settle, ink flicks out at the stamp, and it rolls back up as it leaves

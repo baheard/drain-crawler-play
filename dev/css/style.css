@@ -389,3 +389,10 @@ html, body { height: 100%; height: 100dvh; }
 .card.r-boss { border-color: #ff4a5a; box-shadow: 0 0 16px rgba(255,74,90,.65); }
 .card.r-common small { color: #8a8a98; } .card.r-uncommon small { color: #2a7ad8; } .card.r-rare small { color: #c88a00; } .card.r-boss small { color: #d8202e; }
 .card.r-uncommon small, .card.r-rare small, .card.r-boss small { font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+
+/* table rules page (pause, then R) */
+.pm-rules { text-align: left; max-height: 62vh; overflow-y: auto; font-size: 14px; line-height: 1.4; padding-right: 6px; }
+.pm-rules h3 { margin: 4px 0 8px; font-size: 17px; }
+.pm-rules h4 { margin: 12px 0 4px; font-size: 14px; color: #4a1f7a; }
+.pm-rules p { margin: 2px 0 6px; opacity: .9; } .pm-rules ul { margin: 2px 0 6px; padding-left: 20px; } .pm-rules li { margin: 2px 0; }
+.pm-rules small { opacity: .65; }

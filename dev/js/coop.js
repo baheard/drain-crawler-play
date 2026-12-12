@@ -47,7 +47,7 @@ const COOP_NO = { none: 'No room with that code. Check the letters, or ask for a
 
 function coopGot(m, create) {
   if (m.t === 'no') { if (m.why === 'taken' && create) return coopCreate(); return coopDrop(COOP_NO[m.why] || 'The room closed.'); }
-  if (m.t === 'pos') { COOP.pal = m; return; }
+  if (m.t === 'pos') { COOP.pal = m; coopSideFeed(); return; }
   const t = COOP.t;
   if (m.t === 'ball') { if (t && !COOP.ended) { COOP.asked = false; t.reserve = m.pouch + 1; PinTable.prototype.newBall.call(t); } return; }
   if (m.t !== 'state') return;
@@ -107,25 +107,65 @@ function coopNews(was) { // what my partner just did
 // ---------- the partner's table, small, over the top corner of mine ----------
 function coopPanel() {
   let el = document.getElementById('coop-pal'); const p = coopPal(), wrap = document.querySelector('.tablescreen .cvwrap'); // fixed to the page, so it sits over the 2D and the pixel table alike
-  if (!COOP.t || COOP.t.stopped || !wrap || !p) { if (el) el.remove(); return; }
+  coopSide(!!COOP.t && !COOP.t.stopped && !!wrap && !!p);
+  if (!COOP.t || COOP.t.stopped || !wrap || !p || coopBoth()) { if (el) el.remove(); return; }
   if (!el) { el = document.createElement('div'); el.id = 'coop-pal'; el.style.cssText = 'position:fixed;z-index:40;pointer-events:none;text-align:center;font:700 11px "Fredoka",system-ui;color:#fff;text-shadow:0 1px 2px #000';
     el.innerHTML = '<canvas width="132" height="252" style="display:block;width:66px;height:126px;border:2px solid #14081f;border-radius:8px;background:rgba(16,8,28,.82);box-shadow:none"></canvas><div></div><div></div>'; document.body.appendChild(el); }
   { const r = wrap.getBoundingClientRect(); el.style.left = r.left + 5 + 'px'; el.style.top = r.top + 44 + 'px'; }
   const [cv, name, what] = el.children; name.textContent = p.name; name.style.cssText = 'max-width:70px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
-  what.textContent = !p.on ? 'reconnecting' : p.quit ? 'left' : p.out ? 'out of balls' : COOP.pal && COOP.pal.p ? 'paused' : `${p.kills} slain`; what.style.color = p.on && !p.out ? '#9f9' : '#fa8';
+  what.textContent = coopDoing(p); what.style.color = p.on && !p.out ? '#9f9' : '#fa8';
   const c = cv.getContext('2d'), t = COOP.t, k = Math.min(132 / TW, 252 / TH), m = COOP.pal; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 132, 252); c.setTransform(k, 0, 0, k, (132 - TW * k) / 2, 0); c.lineCap = 'round';
   c.strokeStyle = '#8a7a9a'; c.lineWidth = 5; c.beginPath(); for (const w of t.walls) if (w.ax !== undefined) { c.moveTo(w.ax, w.ay); c.lineTo(w.bx, w.by); } c.stroke(); // we play the same table, so mine will do for the walls
   const dots = (list, r, col) => { c.fillStyle = col; for (const q of Array.isArray(list) ? list.slice(0, 20) : []) if (Array.isArray(q)) { c.beginPath(); c.arc(+q[0] || 0, +q[1] || 0, r, 0, 7); c.fill(); } };
   if (!m) return; dots(m.e, 14, '#e05555'); if (!p.out) dots(m.b, 15, '#fff');
   c.strokeStyle = '#ffd24a'; c.lineWidth = 12; t.flippers.slice(0, 2).forEach((f, i) => { const a = m.f && +m.f[i] || 0; c.beginPath(); c.moveTo(f.px, f.py); c.lineTo(f.px + Math.cos(a) * 62 * f.side, f.py + Math.sin(a) * 62); c.stroke(); });
 }
-setInterval(() => { // five times a second in a battle: where my ball is, for my partner's small view
+let coopTick = 0; const coopIds = new WeakMap(); let coopIdN = 0; const coopId = o => { if (!coopIds.has(o)) coopIds.set(o, ++coopIdN); return coopIds.get(o); };
+const COOP_STATES = ['run', 'aim', 'enter', 'climb', 'fall'], COOP_SHOTS = ['', 'hex', 'shrink', 'pearl'];
+setInterval(() => { // 15 times a second in a battle: what is on my table, for my partner's view of it
   const t = COOP.t; if (!t) return;
   if (t.stopped && !COOP.ended) { COOP.t = null; RUN && RUN.lab && (RUN.maxHp = COOP.myMax); coopSend({ t: 'quit' }); coopPanel(); return; } // left through the Lab button
-  if (t.over) return; const r = Math.round;
-  coopSend({ t: 'pos', b: t.balls.slice(0, 6).map(b => [r(b.x), r(b.y)]), e: t.enemies.filter(e => !e.dead).slice(0, 12).map(e => [r(e.x), r(e.y)]), f: t.flippers.slice(0, 2).map(f => r(f.a * 100) / 100), p: t.paused ? 1 : 0 });
-  coopPanel();
-}, 200);
+  if (t.over) return; const r = Math.round, r2 = v => Math.round(v * 100) / 100;
+  coopSend({ t: 'pos', p: t.paused ? 1 : 0, c: r(t.score), f: t.flippers.slice(0, 4).map(f => r2(f.a)),
+    b: t.balls.slice(0, 6).map(b => [r(b.x), r(b.y), coopId(b), r(b.z || 0), b.ramp ? 1 : 0]),
+    e: t.enemies.filter(e => !e.dead).slice(0, 10).map(e => [r(e.x), r(e.y), coopId(e), Math.max(0, COOP_STATES.indexOf(e.state)), r2(e.hp / e.maxHp), e.dir < 0 ? -1 : 1, r2(e.state === 'aim' ? e.aim / (e.windup || 1) : e.state === 'enter' ? e.enterT : 0), r(e.z || 0), e.how === 'rise' ? 1 : 0]),
+    h: t.shots.slice(0, 10).map(s => [r(s.x), r(s.y), r(s.vx), r(s.vy), s.hex ? 1 : s.shrink ? 2 : s.pearl ? 3 : 0]) });
+  if (++coopTick % 3 === 0) coopPanel();
+}, 66);
+
+// ---------- both tables side by side ----------
+// My partner's table is a second copy of this page in a frame (?coopview=1), where the game runs as a puppet: coopPuppet (at the end) puts everything where they say it is.
+const COOP_BOTH = 'dc-coop-both', coopBoth = () => localStorage.getItem(COOP_BOTH) !== '0';
+function coopSide(on) {
+  let btn = document.getElementById('coop-both'); if (!on) { if (btn) btn.remove(); return; } // the frame went with the battle screen
+  if (!btn) { btn = document.createElement('button'); btn.id = 'coop-both'; btn.className = 'lookbtn'; btn.style.cssText = 'bottom:56px'; document.body.appendChild(btn);
+    btn.onclick = () => { localStorage.setItem(COOP_BOTH, coopBoth() ? '0' : '1'); btn.blur(); coopPanel(); }; }
+  btn.textContent = coopBoth() ? '▫ Small view' : '👥 Both tables';
+  const wrap = document.querySelector('.tablescreen .cvwrap'); let row = document.getElementById('coop-row');
+  if (coopBoth() && !row) {
+    row = document.createElement('div'); row.id = 'coop-row'; row.style.cssText = 'flex:1 1 0;min-width:0;min-height:0;display:flex';
+    wrap.replaceWith(row); row.append(wrap); wrap.style.padding = '0';
+    const pane = document.createElement('div'); pane.style.cssText = 'flex:1 1 0;min-width:0;position:relative;pointer-events:none';
+    pane.innerHTML = '<iframe tabindex="-1" aria-hidden="true" title="Your partner\'s table" style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe><div id="coop-cap" style="position:absolute;left:0;right:0;top:0;text-align:center;font:700 15px Fredoka,system-ui;color:#fff;text-shadow:0 1px 3px #000,0 0 3px #000"></div>';
+    pane.firstChild.src = location.pathname + '?coopview=1'; pane.firstChild.onload = coopSideFeed; row.append(pane);
+  } else if (!coopBoth() && row) { row.replaceWith(wrap); wrap.style.padding = ''; row = null; }
+  { const sb = document.getElementById('scorebar'); if (sb) sb.style.display = document.getElementById('coop-row') && window.PIXEL_ON !== false ? 'none' : ''; // the pixel tables show the score themselves; without the bar the two line up
+    const now = wrap.getBoundingClientRect(), key = [now.left, now.top, now.width, now.height, window.PIXEL_ON].map(String).join(); if (wrap.dataset.at !== key) { wrap.dataset.at = key; window.dispatchEvent(new Event('resize')); } }
+  const cap = document.getElementById('coop-cap'), p = coopPal(); if (cap && p) { cap.textContent = p.name + ' · ' + coopDoing(p); coopSideFeed();
+    const d = row && row.querySelector('iframe').contentDocument, b = d && d.querySelector(window.PIXEL_ON !== false ? '#scr' : '.cvwrap canvas'), r = b && b.getBoundingClientRect(); if (r && r.height) cap.style.top = r.top + r.height * 0.13 + 'px'; } // on the dark strip behind the table
+}
+const coopDoing = p => !p.on ? 'reconnecting' : p.quit ? 'left' : p.out ? 'out of balls' : COOP.pal && COOP.pal.p ? 'paused' : `${p.kills} slain`;
+function coopSideFeed() {
+  const fr = document.querySelector('#coop-row iframe'), w = fr && fr.contentWindow, S = COOP.S, p = coopPal(); if (!w || !w.coopPuppet || !S || !p) return;
+  w.coopPuppet({ battle: S.battle, pick: S.pick, hp: S.hp, maxHp: S.maxHp, pouch: S.pouch, got: S.got, n: S.n, out: p.out, pixel: window.PIXEL_ON !== false, pos: COOP.pal });
+}
+{ // touch, with both tables up: the whole width is mine, left half and right half, or every tap would land on my table's side of the screen and work the left flipper
+  const held = {}, take = e => { if (e.pointerType === 'mouse' || !COOP.t || COOP.t.stopped || COOP.t.paused) return; const row = document.getElementById('coop-row'); if (!row || !(row.contains(e.target) || e.target.id === 'scr')) return;
+    e.preventDefault(); e.stopImmediatePropagation(); const r = row.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+    const a = x > 0.7 && y > 0.65 && COOP.t.balls.some(b => b.inLane()) ? 'plunge' : x < 0.5 ? 'left' : 'right'; held[e.pointerId] = [COOP.t, a]; COOP.t.press(a, true); };
+  const drop = e => { const h = held[e.pointerId]; if (h) { delete held[e.pointerId]; h[0].press(h[1], false); } };
+  addEventListener('pointerdown', take, true); addEventListener('pointerup', drop, true); addEventListener('pointercancel', drop, true);
+}
 setInterval(() => { // a connection can die without saying so: no answer in 10 seconds means start again
   const ws = COOP.ws; if (!coopOpen()) return; if (COOP.waiting) { COOP.waiting = false; ws.close(); return ws.onclose(); } COOP.waiting = true; ws.send('ping');
 }, 10000);
@@ -169,3 +209,39 @@ function coopLab(el) {
 }
 { const c = new URLSearchParams(location.search).get('coop'); // an invite link opens the tab with the code filled in
   if (c && /^[a-z]{4}$/i.test(c)) addEventListener('load', () => { COOP.invite = c.toUpperCase(); LAB.tab = 'coop'; labScreen(); }); } // 'load', not sooner: over the internet the later scripts are still on their way
+
+// ---------- the puppet: this page as my partner's table, inside the frame made by coopSide ----------
+if (window !== window.parent && /[?&]coopview=1/.test(location.search)) {
+  Storage.prototype.setItem = Storage.prototype.removeItem = Storage.prototype.clear = () => { }; window.fetch = () => new Promise(() => { }); // looks only: it saves nothing, sends nothing, makes no sound
+  const raf = window.requestAnimationFrame.bind(window); window.requestAnimationFrame = f => raf(() => raf(f)); // every other frame: half the work, so my own table stays smooth
+  const css = document.createElement('style'); css.textContent = 'body > *:not(#app):not(#scr), #app .topbar, #app .hud, #app #scorebar { display: none !important; } html, body { background: transparent !important; overflow: hidden !important; } #app .cvwrap { position: fixed !important; inset: 0; }'; document.head.appendChild(css);
+  let t = null, M = null, buf = []; const balls = new Map(), foes = new Map();
+  const lerp = (a, b, k, far) => Math.abs(b - a) > far ? b : a + (b - a) * k;
+  const now = () => { // where things were a tenth of a second ago, between two messages: smooth, whatever the connection does
+    const at = performance.now() - 100; while (buf.length > 2 && buf[1].at <= at) buf.shift(); const A = buf[0], B = buf[1] || A; if (!A) return null;
+    const k = B === A ? 1 : Math.max(0, Math.min(1, (at - A.at) / (B.at - A.at || 1)));
+    const mix = key => (B.m[key] || []).map(b => { const a = (A.m[key] || []).find(q => q[2] === b[2]) || b, o = b.slice(); o[0] = lerp(a[0], b[0], k, 160); o[1] = lerp(a[1], b[1], k, 160); return o; });
+    return { b: mix('b'), e: mix('e'), h: B.m.h || [], f: (B.m.f || []).map((v, i) => lerp((A.m.f || [])[i] ?? v, v, k, 9)), c: B.m.c || 0, p: B.m.p }; };
+  const begin = () => {
+    const P = coopPick(M.pick), quiet = () => { }; kitLoad('v:bruiser'); RUN.maxHp = M.maxHp; RUN.hp = M.hp; window.gameSfx = window.gameRoll = quiet;
+    playTable({ lab: true, type: 'table', zone: P.z, layout: P.l, floor: 2, act: 1, target: 20000, skill: 'power', chapters: [{ kind: 'enemy', n: M.n, label: `Slay ${M.n} ${ZONES[P.z].enemy.name}s together`, icon: '⚔' }] });
+    t = DC.t; requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); const step = t.update; for (const k of ['press', 'newBall', 'finish', 'progress', 'togglePause', 'banner', 'cashOut', 'usePotion', 'useGadget']) t[k] = quiet; t.banners.length = 0; if (t.golf) t.golf.done = true;
+    t.update = dt => {
+      const s = now(); t.run.hp = M.hp; t.run.maxHp = M.maxHp; t.reserve = M.pouch; t.chapters[0].got = M.got; if (!s || s.p) return;
+      t.balls = []; t.enemies = []; step.call(t, dt); // lights, sparks and blood run on by themselves; balls and monsters come from the other side
+      t.score = s.c; s.f.forEach((a, i) => { const f = t.flippers[i]; if (f) { f.prev = f.a; f.a = a; } });
+      const live = new Set(); t.balls = M.out ? [] : s.b.map(([x, y, id, z, ramp]) => { let b = balls.get(id); if (!b) balls.set(id, b = new Ball(x, y)); b.auto = 1; live.add(b); if (dt > 0) { b.vx = (x - b.x) / dt; b.vy = (y - b.y) / dt; } b.x = x; b.y = y; b.z = z; b.ramp = ramp ? (t.ramps || [])[0] && { r: t.ramps[0], d: 0 } : null;
+        for (const c of t.circles) if (c.kind === 'bumper' && !ramp && !(c.flash > 0) && Math.hypot(c.x - x, c.y - y) < c.r + 15) { c.flash = 0.15; c.pop = 0.4; } return b; });
+      for (const [id, b] of balls) if (!live.has(b)) balls.delete(id);
+      const seen = new Set(); t.enemies = s.e.map(([x, y, id, st, hp, dir, k, z, rise]) => { let e = foes.get(id);
+        if (!e) { t.spawnEnemy(); e = t.enemies.pop(); foes.set(id, e); Object.assign(e, { hp: 100, maxHp: 100, side: x < 222 ? -1 : 1, how: rise ? 'rise' : 'rail', t: 0, flash: 0, hitT: 0 }); }
+        seen.add(e); if (hp * 100 < e.hp - 0.5) { e.flash = 0.15; e.hitT = 0.4; } e.flash -= dt; if (e.hitT > 0) e.hitT -= dt; e.t += dt;
+        Object.assign(e, { x, y, y0: y, dir, z, hp: hp * 100, state: COOP_STATES[st] || 'run' }); if (e.state === 'aim') e.aim = k * e.windup; if (e.state === 'enter') e.enterT = k; if (e.state === 'climb') e.climbT = (e.climbT || 0) + dt; if (e.state === 'fall') e.fallT = (e.fallT || 0) + dt; return e; });
+      for (const [id, e] of foes) if (!seen.has(e)) foes.delete(id);
+      t.shots = s.h.map(([x, y, vx, vy, kind]) => ({ x, y, vx, vy, life: 9, dmg: 0, [COOP_SHOTS[kind] || 'plain']: true }));
+    };
+  };
+  window.coopPuppet = m => { const fresh = !t || !M || M.battle !== m.battle; M = m; if (fresh) { buf = []; begin(); }
+    if (m.pos && (!buf.length || buf[buf.length - 1].m !== m.pos)) buf.push({ at: performance.now(), m: m.pos });
+    if (window.toggleLook && window.PIXEL_ON !== m.pixel) toggleLook(); };
+}
