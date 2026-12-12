@@ -48,9 +48,10 @@ function labRun(charId) {
 function labBattle(zone, layout) {
   if (!RUN || !RUN.lab || RUN.char !== LAB.hero) labRun(LAB.hero);
   RUN.act = LAB.act; RUN.hp = RUN.maxHp;
-  const boss = LAB.type === 'boss' ? BOSSES[0] : null;
+  const boss = LAB.type === 'boss' ? [].concat(BOSSES[LAB.act - 1] || BOSSES[0])[0] : null; // the act's (first) boss
   const n = { lab: true, type: LAB.type, zone, layout, floor: (LAB.act - 1) * 4 + 1, act: LAB.act, target: 20000, skill: Math.random() < 0.5 ? 'power' : 'lane',
-    bossName: boss ? boss.name : undefined, chapters: [{ kind: 'enemy', n: 8, label: 'Slay 8 ' + ZONES[zone].enemy.name + 's', icon: '⚔' }] };
+    bossName: boss ? boss.name : undefined, bossKind: boss && boss.kind || null,
+    chapters: boss && boss.kind === 'glutton' ? [{ kind: 'glutton', n: 10, label: 'Pound The Glutton 10 times', icon: '👄' }] : [{ kind: 'enemy', n: 8, label: 'Slay 8 ' + ZONES[zone].enemy.name + 's', icon: '⚔' }] };
   RUN.stats.balls = Math.max(RUN.stats.balls, 6);
   playTable(n);
   if (!LAB.enemies && window.DC && DC.t) { DC.quiet = true; DC.t.enemies.length = 0; } else if (window.DC) DC.quiet = false;
@@ -65,7 +66,7 @@ function labScreen() {
 
   const sections = [
     ['tables', '🎯 Tables', Object.entries(LAYOUTS).map(([k, L]) => {
-      const parts = ['bumpers', 'lanes', 'drops', 'standups', 'spinners', 'saucers', 'ramps', 'walls'].filter(p => L[p] && L[p].length).map(p => p + ' ' + L[p].length).concat(L.hoop ? ['hoop'] : []);
+      const parts = ['bumpers', 'lanes', 'drops', 'standups', 'spinners', 'saucers', 'ramps', 'walls'].filter(p => L[p] && L[p].length).map(p => p + ' ' + L[p].length);
       const uses = zonesFor(k);
       return item(`${k} ${L.name} ${parts.join(' ')} ${uses.join(' ')}`, `<div class="lab-row"><b>${L.name}</b> <code>${k}</code> <small>${parts.join(' · ')}</small></div>
         <div class="lab-zones">${Object.entries(ZONES).map(([z, Z]) => `<button class="lab-go${uses.includes(z) ? ' used' : ''}" data-z="${z}" data-l="${k}" title="${uses.includes(z) ? 'This land rolls this table' : 'Not normally rolled here'}">${Z.name}</button>`).join('')}</div>`);

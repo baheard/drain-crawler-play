@@ -1,7 +1,8 @@
 'use strict';
-// ===== Drain Crawler — run layer (map, rewards, shop, events, rest) =====
+// ===== Dungeon Plunge — run layer (map, rewards, shop, events, rest) =====
 let RUN = null;
-const ROWS = 12, SAVE_KEY = 'drainCrawlerSaveStable';
+const ROWS = 12, SAVE_KEY = 'dungeonPlungeSaveStable';
+for (const k of ['', 'Ach']) try { if (localStorage.getItem(SAVE_KEY + k) == null && localStorage.getItem('drainCrawlerSaveStable' + k) != null) localStorage.setItem(SAVE_KEY + k, localStorage.getItem('drainCrawlerSaveStable' + k)); } catch (e) { } /* carry saves over from the Drain Crawler name */
 const lore = (a, n) => { const z = ZONES[n.zone]; return rnd(a).replace(/\{e\}/g, z.enemy.name).replace(/\{z\}/g, z.name).replace(/\{b\}/g, n.bossName || ''); };
 const rnd = a => a[Math.floor(Math.random() * a.length)];
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -10,7 +11,10 @@ const save = () => { if (RUN && RUN.lab) return; try { localStorage.setItem(SAVE
 const clearSave = () => { try { localStorage.removeItem(SAVE_KEY); } catch (e) { } };
 
 function gainRelic(id) { if (!RUN.relics.includes(id)) { RUN.relics.push(id); const r = RELICS[id]; if (r.onGain) r.onGain(RUN.stats, RUN); } return RELICS[id].name; }
-function randomRelicId(rarities) { const pool = Object.keys(RELICS).filter(k => rarities.includes(RELICS[k].rarity) && !RUN.relics.includes(k)); return pool.length ? rnd(pool) : null; }
+// Rarer relics are stronger and turn up less often: within a pool, commons are weighted 6, uncommons 3, rares 1 (boss relics 1).
+const RARITY_WEIGHT = { common: 6, uncommon: 3, rare: 1, boss: 1 };
+function randomRelicId(rarities) { const pool = Object.keys(RELICS).filter(k => rarities.includes(RELICS[k].rarity) && !RUN.relics.includes(k)); if (!pool.length) return null;
+  let t = Math.random() * pool.reduce((a, k) => a + (RARITY_WEIGHT[RELICS[k].rarity] || 1), 0); for (const k of pool) if ((t -= RARITY_WEIGHT[RELICS[k].rarity] || 1) < 0) return k; return pool[pool.length - 1]; }
 function gainRandomRelic(rarities) { const id = randomRelicId(rarities); return id ? gainRelic(id) : '50 gold (nothing left)'; }
 function givePotion(id) { if (RUN.potions.length >= RUN.stats.potionSlots) return null; id = id || rnd(Object.keys(POTIONS)); RUN.potions.push(id); return POTIONS[id].name; }
 function randomUpgrades(n) { return shuffle(UPGRADES).slice(0, n); }
@@ -35,12 +39,15 @@ function genMap(act) {
       const type = pickType(r), zone = rnd(zones);
       const node = { type, zone, x: n === 1 ? 0.5 : 0.12 + 0.76 * i / (n - 1) + (Math.random() - 0.5) * 0.05, next: [], done: false };
       if (type === 'table' || type === 'elite') node.layout = rnd(ZONE_LAYOUTS[zone]);
+      if (type === 'table' && (act - 1) * ROWS + r >= THEME_FROM_FLOOR && Math.random() < THEME_CHANCE) node.theme = rnd(Object.keys(THEMES)); // an encounter theme
       if (type === 'elite') node.mods = [rnd(ELITE_MODS)];
-      if (type === 'boss') { const b = BOSSES[act - 1]; Object.assign(node, { layout: b.layout, mods: b.mods, bossName: b.name, bossDesc: b.desc }); }
+      if (type === 'boss') { const b = rnd([].concat(BOSSES[act - 1])); Object.assign(node, { layout: b.layout, mods: b.mods, bossName: b.name, bossDesc: b.desc, bossKind: b.kind || null }); }
       row.push(node);
     }
     rows.push(row);
   }
+  const noShopRuns = () => { for (let r = 0; r < ROWS - 1; r++) for (const a of rows[r]) if (a.type === 'shop') for (const j of a.next) { const b = rows[r + 1][j]; // never merchant → merchant
+    if (b.type === 'shop') { b.type = 'table'; b.layout = rnd(ZONE_LAYOUTS[b.zone]); } } };
   for (let r = 0; r < ROWS - 1; r++) {
     const A = rows[r], B = rows[r + 1], has = new Set();
     A.forEach(a => {
@@ -50,6 +57,7 @@ function genMap(act) {
     });
     B.forEach((b, j) => { if (!has.has(j)) { let bi = 0, bd = 9; A.forEach((a, i) => { const d = Math.abs(a.x - b.x); if (d < bd) { bd = d; bi = i; } }); A[bi].next.push(j); } });
   }
+  noShopRuns();
   return rows;
 }
 function floorIndex(row) { return (RUN.act - 1) * ROWS + row; }
@@ -88,11 +96,12 @@ function topbar() {
   const r = RUN;
   const relics = r.relics.map(id => `<span class="relic r-${RELICS[id].rarity}" data-tip="${esc(tipFor.relic(id))}">${RELICS[id].icon}</span>`).join('');
   const pots = Array.from({ length: r.stats.potionSlots }, (_, i) => { const id = r.potions[i]; return id ? `<span class="potslot" data-tip="${esc(tipFor.potion(id))}">${POTIONS[id].icon}</span>` : '<span class="potslot empty" data-tip="Empty potion slot"></span>'; }).join('');
+  const bts = (r.ballTypes || []).map(k => `<span class="potslot btype" data-tip="${esc(ballTip(k))}">${window.pixIcon && pixIcon('ball_' + k, 3) ? `<img class="pxi" src="${pixIcon('ball_' + k, 3)}" alt="">` : BALL_TYPES[k].icon}</span>`).join('');
   const gd = r.gadget ? `<span class="potslot gadget" data-tip="${esc(tipFor.gadget(r.gadget))}">${GADGETS[r.gadget].icon}</span>` : '';
   return `<div class="topbar"><span class="who">${r.charIcon} ${CHARACTERS[r.char].name}</span><button class="sheetbtn" data-tip="Character sheet: your stats and what they do (C)">📜</button>
-    <span class="hp">❤ ${r.hp}/${r.maxHp}</span><span class="gold">◉ ${r.gold}</span><span>Act ${r.act}</span>
+    <span class="hp">❤ ${r.hp}/${r.maxHp}</span><span class="gold">◉ ${r.gold}</span><span>Act ${r.act}</span>${wizBadge(r)}
     <span>⚪ ${r.stats.balls} balls · Mult ×${+r.stats.mult.toFixed(2)}</span>
-    <span class="pots">${pots}${gd}</span>${paddleChips()}<span class="relics">${relics}</span>${feedbackBtn('fb-top')}</div>`;
+    <span class="pots">${pots}${gd}${bts}</span>${paddleChips()}<span class="relics">${relics}</span>${feedbackBtn('fb-top')}</div>`;
 }
 // Tooltips: hover any [data-tip] to see it; right-click (or long-press on touch) pins it until you click elsewhere.
 const esc = t => String(t).replace(/"/g, '&quot;');
@@ -130,8 +139,13 @@ function keywordsIn(text) { const seen = []; for (const g of GLOSSARY) if (g.re.
   document.addEventListener('mousemove', e => { const el = e.target.closest('[data-tip],[data-kwname]'); if (el && !pinned) show(el, e.clientX, e.clientY); else if (!el && !pinned) tip.style.display = 'none'; });
   document.addEventListener('contextmenu', e => { const el = e.target.closest('[data-tip],[data-kwname]'); if (el) { e.preventDefault(); show(el, e.clientX, e.clientY); pinned = true; } });
   document.addEventListener('mousedown', e => { if (pinned && e.button === 0 && !e.target.closest('#tip')) hide(); });
-  document.addEventListener('touchstart', e => { const el = e.target.closest('[data-tip],[data-kwname]'); if (!el) { hide(); return; } const t = e.touches[0]; pressT = setTimeout(() => { show(el, t.clientX, t.clientY); pinned = true; }, 450); }, { passive: true });
-  document.addEventListener('touchend', () => clearTimeout(pressT));
+  // press and hold shows the tip; letting go after a hold doesn't also tap the thing (so holding a map node reads it without entering it)
+  let held = false;
+  document.addEventListener('touchstart', e => { held = false; const el = e.target.closest('[data-tip],[data-kwname]'); if (!el) { hide(); return; } const t = e.touches[0]; pressT = setTimeout(() => { show(el, t.clientX, t.clientY); pinned = true; held = true; }, 450); }, { passive: true });
+  document.addEventListener('touchmove', () => clearTimeout(pressT), { passive: true });
+  document.addEventListener('touchend', e => { clearTimeout(pressT); if (held && e.cancelable) e.preventDefault(); });
+  document.addEventListener('click', e => { if (held) { held = false; e.stopPropagation(); e.preventDefault(); } }, true);
+  document.addEventListener('contextmenu', e => { if (held) e.preventDefault(); }, true);
 })();
 function wireTips() {}
 function toast(msg) {
@@ -172,7 +186,7 @@ function achRunWon() { const a = achState(); a.life.wins = a.life.wins || {}; a.
 function achScreen() {
   const a = achState(), total = ACHIEVEMENTS.length, got = ACHIEVEMENTS.filter(x => a.got[x.id]).length;
   const card = x => `<div class="ach ${a.got[x.id] ? 'got' : ''}" data-tip="${esc(x.desc)}"><span class="ai">${a.got[x.id] ? x.icon : '🔒'}</span><span><b>${esc(x.name)}</b><i>${esc(x.desc)}</i></span></div>`;
-  const groups = [['General', ACHIEVEMENTS.filter(x => !x.hero)], ...Object.entries(CHARACTERS).map(([h, c]) => [c.icon + ' ' + c.name, ACHIEVEMENTS.filter(x => x.hero === h)])];
+  const groups = [['General', ACHIEVEMENTS.filter(x => !x.hero)], ...Object.entries(CHARACTERS).filter(([, c]) => !c.hidden).map(([h, c]) => [c.icon + ' ' + c.name, ACHIEVEMENTS.filter(x => x.hero === h)])];
   const el = screen(`<h2>Achievements</h2><p class="small">${got} / ${total} unlocked · ${a.life.kills || 0} enemies slain across all runs</p>
     ${groups.map(([g, xs]) => `<h3>${esc(g)} <small>${xs.filter(x => a.got[x.id]).length}/${xs.length}</small></h3><div class="achs">${xs.map(card).join('')}</div>`).join('')}
     <button class="btn big" id="back">Back</button>`, 'achscreen');
@@ -183,21 +197,24 @@ function achScreen() {
 function titleScreen() {
   RUN = null;
   let saved = null; try { saved = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { }
-  const el = screen(`${feedbackBtn('fb-title')}<h1 class="logo">DRAIN<br>CRAWLER</h1><p class="sub">an epic saga of steel, sorcery, and flippers</p><p class="small lore">${LORE.title}</p>
+  const el = screen(`${feedbackBtn('fb-title')}<h1 class="logo">DUNGEON<br>PLUNGE</h1><p class="sub">an epic saga of steel, sorcery, and flippers</p><p class="small lore">${LORE.title}</p>
     <button class="btn big" id="new">New Run</button>${saved ? '<button class="btn" id="cont">Continue Run</button>' : ''}<button class="btn" id="labbtn">🧪 Test Lab</button><button class="btn" id="achbtn">🏆 Achievements <small>${(() => { const a = achState(); return ACHIEVEMENTS.filter(x => a.got[x.id]).length + '/' + ACHIEVEMENTS.length; })()}</small></button>
     <details class="how"><summary><b>How it works</b></summary> Journey across a branching map. Every battle is a pinball table (this is normal). Complete each battle's quest. Your health AND your pouch of balls carry across the whole run: run out of either and the saga ends.
     Enemies run onto the table, wind up, and fire at your pilot capsule — smash them with the ball. Drains hurt too.
     Win tables for gold, upgrades, potions and relics that stack into builds: kickbacks, multipliers, extra balls, last-ball martyr, elemental.</details>`, 'title');
+  if (window.drawTitleScene) { const cv = document.createElement('canvas'); cv.className = 'titlebg'; el.prepend(cv); drawTitleScene(cv); } // pixel castle at night behind the menu
   el.querySelector('#new').onclick = charScreen; el.querySelector('#achbtn').onclick = achScreen; el.querySelector('#labbtn').onclick = () => labScreen();
   if (saved) el.querySelector('#cont').onclick = () => {
     RUN = saved;
+    RUN.relics = (RUN.relics || []).filter(id => RELICS[id]); /* basketball was removed: drop the old Sharpshooter relic and hoop tables from saved runs */
+    for (const row of RUN.map || []) for (const n of row || []) if (n) { if (n.layout && !LAYOUTS[n.layout]) n.layout = 'gauntlet'; if (n.chapters) n.chapters = n.chapters.filter(c => c.kind !== 'hoop'); }
     // A battle left partway through restarts from its intro, with the pre-battle HP/balls that were saved on entering it.
     if (RUN.inBattle) return tableIntro(RUN.map[RUN.row][RUN.col], RUN.row);
     mapScreen();
   };
 }
 function charScreen() {
-  const el = screen(`<h2>Choose your hero</h2><div class="cards">${Object.entries(CHARACTERS).map(([id, c]) => `<div class="card" data-id="${id}" style="border-color:${c.color}"><div class="icon">${c.icon}</div><b data-tip="${esc(LORE.chars[id])}">${c.name}</b><p class="small">${kw(c.desc)}</p><div class="kit">
+  const el = screen(`<h2>Choose your hero</h2><div class="cards">${Object.entries(CHARACTERS).filter(([, c]) => !c.hidden).map(([id, c]) => `<div class="card" data-id="${id}" style="border-color:${c.color}"><div class="icon">${c.icon}</div><b data-tip="${esc(LORE.chars[id])}">${c.name}</b><p class="small">${kw(c.desc)}</p><div class="kit">
       ${c.relics.map(r => `<div data-tip="${esc(tipFor.relic(r))}">${RELICS[r].icon} ${RELICS[r].name} <span class="k">relic</span></div>`).join('')}
       ${c.paddle ? `<div data-tip="${esc(PADDLES[c.paddle].name + ' (paddle): ' + PADDLES[c.paddle].desc)}">${PADDLES[c.paddle].icon} ${PADDLES[c.paddle].name} <span class="k">paddle</span></div>` : ''}
       <div data-tip="${esc(tipFor.gadget(c.gadget))}">${GADGETS[c.gadget].icon} ${GADGETS[c.gadget].name} <span class="k">ability</span></div>
@@ -206,39 +223,50 @@ function charScreen() {
     <p class="small">Hover anything to see what it does.</p>`);
   el.querySelectorAll('.card').forEach(c => c.onclick = () => startRun(c.dataset.id));
 }
+// ball types: a card, and taking one
+function ballCard(k, foot) { const t = BALL_TYPES[k], love = (CHARACTERS[RUN.char] || {}).ballLove === k;
+  return `<div class="card icard ballcard" style="--bc:${t.color}" data-tip="${esc(ballTip(k))}"><div class="icon">${window.pixIcon && pixIcon('ball_' + k, 4) ? `<img class="pxi big" src="${pixIcon('ball_' + k, 4)}" alt="">` : t.icon}</div><b>${t.name}</b><small>${love ? '♥ your hero\'s favourite · ' : ''}ball type</small>${foot}</div>`; }
+function ballTip(k) { const t = BALL_TYPES[k]; return `${t.name} (ball type: your balls take turns being each type you own): ${t.desc} Edge in: ${t.edge.map(e => THEMES[e].name).join(', ')}.`; }
+function gainBallType(k) { RUN.ballTypes = RUN.ballTypes || []; if (!RUN.ballTypes.includes(k)) RUN.ballTypes.push(k); toast(BALL_TYPES[k].name + ' added: your balls now take turns being ' + RUN.ballTypes.map(x => BALL_TYPES[x].name).join(', ')); save(); }
 function startRun(charId) {
   const c = CHARACTERS[charId], stats = BASE_STATS(); stats.hp = 75;
   c.setup(stats);
-  RUN = { char: charId, charIcon: c.icon, act: 1, hp: stats.hp, maxHp: stats.hp, gold: 60, stats, relics: [], potions: [], gadget: c.gadget, paddleType: c.paddle || null, map: genMap(1), row: -1, col: -1, seenEvents: [], kills: 0, tables: 0 };
+  RUN = { char: charId, charIcon: c.icon, ballTypes: [], act: 1, hp: stats.hp, maxHp: stats.hp, gold: 60, stats, relics: [], potions: [], gadget: c.gadget, paddleType: c.paddle || null, map: genMap(1), row: -1, col: -1, seenEvents: [], kills: 0, tables: 0 };
   delete stats.hp;
   c.relics.forEach(gainRelic); c.potions.forEach(p => givePotion(p));
   save(); mapScreen();
 }
 
 // ---------- map screen ----------
-const NODE_ICON = { table: '◎', elite: '☠', shop: '$', event: '?', rest: '♨', treasure: '◆', boss: '♛' };
+const NODE_ICON = { table: '⚔', elite: '☠', shop: '$', event: '?', rest: '♨', treasure: '◆', boss: '♛' };
 const NODE_NAME = { table: 'Monster', elite: 'Champion', shop: 'Merchant', event: 'Unknown', rest: 'Campfire', treasure: 'Treasure', boss: 'Boss' };
 function reachable() {
   if (RUN.row === -1) return RUN.map[0].map((_, i) => [0, i]);
   if (RUN.row >= ROWS - 1) return [];
   return RUN.map[RUN.row][RUN.col].next.map(j => [RUN.row + 1, j]);
 }
+const pxIco = (key, emoji) => window.pixIcon && pixIcon(key) ? `<img class="pxi" src="${pixIcon(key)}" alt="">` : emoji;
 function mapScreen() {
   save();
-  const W = 400, RH = 70, H = ROWS * RH + 40, Y = r => H - 40 - r * RH, X = n => 30 + n.x * (W - 60);
+  const W = 400, RH = 70, H = ROWS * RH + 80, Y = r => H - 40 - r * RH, X = n => 30 + n.x * (W - 60);
   const reach = reachable(), isReach = (r, i) => reach.some(([a, b]) => a === r && b === i);
   let edges = '', nodes = '';
   RUN.map.forEach((row, r) => row.forEach((n, i) => {
     n.next.forEach(j => { const m = RUN.map[r + 1][j]; edges += `<line x1="${X(n)}" y1="${Y(r)}" x2="${X(m)}" y2="${Y(r + 1)}" class="${n.done && (m.done || isReach(r + 1, j)) ? 'trail' : ''}"/>`; });
     const z = ZONES[n.zone], cur = r === RUN.row && i === RUN.col;
-    nodes += `<g class="node ${n.type} ${isReach(r, i) ? 'reach' : ''} ${n.done ? 'done' : ''} ${cur ? 'cur' : ''}" data-r="${r}" data-i="${i}">
+    nodes += `<g class="node ${n.type} ${isReach(r, i) ? 'reach' : ''} ${n.done ? 'done' : ''} ${cur ? 'cur' : ''}" data-r="${r}" data-i="${i}" data-tip="${esc(n.theme ? THEMES[n.theme].name + ': ' + THEMES[n.theme].desc + ' (' + z.name + ')' + (RUN.ballTypes || []).filter(k => BALL_TYPES[k].edge.includes(n.theme)).map(k => ' Your ' + BALL_TYPES[k].name + ' has an edge here.').join('') : NODE_NAME[n.type] + ' (' + z.name + ')')}">
+      ${n.theme ? `<circle cx="${X(n)}" cy="${Y(r)}" r="21" class="themering" style="stroke:${THEMES[n.theme].color}"/>` : ''}
       <circle cx="${X(n)}" cy="${Y(r)}" r="${n.type === 'boss' ? 24 : 16}" style="stroke:${z.color}"/>
-      <text x="${X(n)}" y="${Y(r) + 6}">${NODE_ICON[n.type]}</text><title>${NODE_NAME[n.type]} — ${z.name}</title></g>`;
+      ${n.theme ? `<circle cx="${X(n)}" cy="${Y(r)}" r="13" class="themefill" style="fill:${THEMES[n.theme].color}"/>` : ''}
+      <text x="${X(n)}" y="${Y(r) + 6}"${n.theme ? ` class="themeicon" style="fill:${THEMES[n.theme].color}"` : ''}>${n.theme ? THEMES[n.theme].icon : NODE_ICON[n.type]}</text>
+      </g>`; // map shows icons only: the name and what it means come on hover, or press and hold on touch
   }));
-  const el = screen(`<div class="maphead"><h2>Act ${RUN.act}</h2><div class="legend">${Object.entries(NODE_ICON).map(([k, v]) => `<span>${v} ${NODE_NAME[k]}</span>`).join('')}</div>
+  const el = screen(`<div class="maphead"><h2>Act ${RUN.act}</h2><div class="legend">${Object.entries(NODE_ICON).map(([k, v]) => `<span>${pxIco(k, v)} ${NODE_NAME[k]}</span>`).join('')}</div>
+    <div class="legend themes">${Object.values(THEMES).map(t => `<span style="color:${t.color}" data-tip="${esc(t.desc)}">${pxIco(Object.keys(THEMES).find(k => THEMES[k] === t), t.icon)} ${t.name}</span>`).join('')}</div>
     <div class="legend zones">${ACT_ZONES[RUN.act - 1].map(z => `<span style="color:${ZONES[z].color}">● ${ZONES[z].name}: ${ZONES[z].desc}</span>`).join('')}</div></div>
     <div class="mapwrap"><svg viewBox="0 0 ${W} ${H}" class="map">${edges}${nodes}</svg></div>`, 'mapscreen');
   el.querySelectorAll('.node.reach').forEach(g => g.onclick = () => enterNode(+g.dataset.r, +g.dataset.i));
+  if (window.drawPixelMap) drawPixelMap(el.querySelector('.mapwrap'), { W, H, X, Y, isReach }); // the pixel art map (js/pixmap.js) under the invisible SVG
   const cur = el.querySelector('.node.reach') || el.querySelector('.node.cur'); if (cur) cur.scrollIntoView({ block: 'center' });
 }
 function enterNode(r, i) {
@@ -258,8 +286,11 @@ const PERFECT_HINT = { lane: 'Roll the ball through the gold ★ lane on launch 
 const plural = w => /(ch|sh|s|x)$/.test(w) ? w + 'es' : w + 's';
 function genChapters(n) {
   const L = LAYOUTS[n.layout], z = ZONES[n.zone], f = n.floor;
+  if (n.bossKind === 'glutton') return [{ kind: 'glutton', n: 10 + Math.round(f / 2), icon: '👄', label: `Pound The Glutton ${10 + Math.round(f / 2)} times` }];
+  const th = n.theme && THEMES[n.theme], tc = th && th.chapters(f);
+  if (tc) return tc.map(c => Object.assign({}, c, { label: c.label.replace('{n}', c.n).replace('{e}s', plural(z.enemy.name)).replace('{e}', z.enemy.name) }));
   const pool = shuffle(Object.keys(OBJECTIVES).filter(k => k !== 'score' && OBJECTIVES[k].need(L)));
-  const count = n.type === 'boss' ? 2 : n.type === 'elite' ? 2 : 1;
+  const count = n.type === 'boss' ? 2 : n.type === 'elite' || n.theme === 'tide' ? 2 : 1;
   const kinds = pool.slice(0, count);
   if (n.type === 'boss') kinds.push('score'); else if (n.type === 'table' && Math.random() < 0.25) kinds[0] = 'score';
   return kinds.map(k => {
@@ -276,10 +307,23 @@ const SIDE_REWARDS = [
 ];
 function genSideQuest(n) {
   const L = LAYOUTS[n.layout], z = ZONES[n.zone], used = n.chapters.map(c => c.kind);
-  const k = rnd(Object.keys(OBJECTIVES).filter(k => k !== 'score' && !used.includes(k) && OBJECTIVES[k].need(L)));
-  if (!k) return null;
-  const o = OBJECTIVES[k], num = Math.max(1, Math.ceil(o.n(n.floor) * 0.6)), rw = rnd(SIDE_REWARDS);
-  return { kind: k, n: num, icon: o.icon, reward: rw.id, rewardLabel: rw.label, label: o.label.replace('{n}', num).replace('{e}s', plural(z.enemy.name)).replace('{e}', z.enemy.name) };
+  /* spell a word: each letter lights from one aimed shot, in order; longer words deeper in the run */
+  const f = n.floor || 0, word = rnd(SPELL_WORDS[f >= 12 ? 2 : f >= 4 ? 1 : 0]), rw = rnd(SIDE_REWARDS); /* the table puts each letter on one of its parts (PinTable.spellSetup) */
+  return { spell: true, word, n: word.length, icon: '🔤', reward: rw.id, rewardLabel: rw.label, label: 'Spell ' + word };
+}
+function genSigil(n) { // the table's wizard sigil shot: a different objective from its chapters and side quest, at the full chapter count
+  const L = LAYOUTS[n.layout], f = n.floor || 0, past = Math.max(0, (RUN.wizards || 0) - (WIZ_MAX - WIZ_NEED)); // wizard modes earned beyond the need cap make it longer
+  { /* an exact-order chain of aimed shots, mostly orbits with other shots between (a shot never repeats back to back, except orbits) */
+    const others = Object.keys(WIZ_SEQ).filter(k => k !== 'orbit' && WIZ_SEQ[k].need(L, f)), len = Math.min(WIZ_SEQ_MAX, WIZ_SEQ_LEN + (f >= 12 ? 1 : 0) + past), steps = [];
+    for (let i = 0; i < len; i++) { const prev = steps[i - 1], opts = others.filter(k => k !== prev), orbitRun = prev === 'orbit' && steps[i - 2] === 'orbit';
+      steps.push(opts.length && (orbitRun || Math.random() < 0.45) ? rnd(opts) : 'orbit'); }
+    return { seq: true, steps, n: steps.length, icon: '✦', label: 'Exact order: ' + steps.map(k => WIZ_SEQ[k].name).join(', ') }; }
+  const o = OBJECTIVES[k], num = Math.max(2, Math.ceil(o.n(n.floor) * (WIZ_SIGIL_K + WIZ_SIGIL_UP * past)));
+  return { kind: k, n: num, icon: o.icon, label: o.label.replace('{n}', num).replace('{e}s', plural(z.enemy.name)).replace('{e}', z.enemy.name) };
+}
+function wizBadge(r) { // how close the run is to wizard mode at this act's boss
+  const got = r.sigils || 0, need = r.wizNeed || WIZ_NEED;
+  return `<span class="wiz${got >= need ? ' ready' : ''}" data-tip="Wizard mode: earn a sigil on each table (its ✦ Sigil shot). With ${need} at the act boss, WIZARD MODE opens the fight: monsters stunned, ×2 damage and points, multiball, for ${WIZ_T}s. Fewer sigils give a short spark. Each wizard mode makes the next one harder: one more sigil (up to ${WIZ_MAX}), then longer sigil shots.">✦ ${'◆'.repeat(Math.min(got, need))}${'◇'.repeat(Math.max(0, need - got))}${got > need ? '+' + (got - need) : ''} ${got >= need ? 'WIZARD READY' : got + '/' + need}</span>`;
 }
 function tableIntro(n, r) {
   n.target = tableTarget(n, r); n.floor = floorIndex(r); n.act = RUN.act;
@@ -287,6 +331,7 @@ function tableIntro(n, r) {
     n.chapters = genChapters(n);
     if (RUN.act >= CHAOS_FROM_ACT && n.type !== 'boss') { const extra = rnd(ELITE_MODS.filter(m => !(n.mods || []).includes(m))); n.mods = (n.mods || []).concat(extra); }
     n.side = genSideQuest(n);
+    n.sigil = n.type === 'boss' ? null : genSigil(n);
     save(); // keep the same quest if this battle is restarted
   }
   const z = ZONES[n.zone], foe = n.type === 'boss' ? n.bossName : (n.type === 'elite' ? 'Champion ' : '') + z.enemy.name;
@@ -295,7 +340,7 @@ function tableIntro(n, r) {
     <div class="foe">${n.type === 'boss' ? '♛' : z.enemy.icon}</div>
     <div class="vs">${RUN.charIcon} <span>VS</span> ${n.type === 'boss' ? '♛' : z.enemy.icon}</div>
     <h2>${foe.toUpperCase()}</h2>
-    <p class="zone">${z.name}</p>
+    <p class="zone">${z.name}</p>${n.theme ? `<p class="theme" style="color:${THEMES[n.theme].color}">${THEMES[n.theme].icon} ${THEMES[n.theme].name.toUpperCase()}: ${THEMES[n.theme].desc}</p>` : ''}
     <p class="story">${line}</p>
     ${n.bossDesc ? `<p>${n.bossDesc}</p>` : ''}${(n.mods || []).map(m => `<span class="mod" data-tip="${esc(tipFor.mod(m))}">${MODS[m].name}</span>`).join(' ')}
     <div class="quest"><h3>The Quest</h3>${n.chapters.map((c, i) => `<div><b>Chapter ${['I', 'II', 'III', 'IV'][i]}:</b> ${c.icon} ${c.label}</div>`).join('')}<div class="side">${kw('Perfect Start')}: rolled each launch — see the hint by the plunger.</div>${n.side ? `<div class="side"><b>Side quest (optional):</b> ${n.side.icon} ${n.side.label} → <i>${n.side.rewardLabel}</i></div>` : ''}${n.floor < PROVING_GROUNDS ? '<div class="good" style="font-size:14px">🛡 PROVING GROUNDS: drains cost nothing. Just score.</div>' : ''}${RUN.act <= SEALED_ACTS ? '<div style="color:#7f7">The outlanes are sealed in this land. Balls can only fall down the center.</div>' : ''}<small>Finish the chapters, then cash out — or keep going: points scored after the quest is complete become gold. Pouch: ${RUN.stats.balls} balls for the whole run.</small></div>
@@ -323,6 +368,7 @@ function tableDone(n, info) {
   const rewards = { upgrades: randomUpgrades(3), potion: Math.random() < 0.35 || (RUN.relics.includes('alchemist') && Math.random() < 0.5) ? rnd(Object.keys(POTIONS)) : null,
     relics: n.type === 'boss' ? [randomRelicId(['boss']), randomRelicId(['rare']), randomRelicId(['rare', 'uncommon'])].filter((v, i, a) => v && a.indexOf(v) === i) : n.type === 'elite' ? [randomRelicId(['common', 'uncommon', 'rare'])].filter(Boolean) : [] };
   if (n.type === 'elite' || n.type === 'boss') rewards.enchant = rnd(Object.keys(ENCHANTS));
+  { const left = Object.keys(BALL_TYPES).filter(k => !(RUN.ballTypes || []).includes(k)); if (left.length && Math.random() < (n.type === 'boss' ? 1 : n.type === 'elite' ? 0.6 : 0.25)) rewards.ball = rnd(left); } // a new ball type, sometimes
   achBattle(n, info);
   delete RUN.inBattle; save();
   rewardScreen(n, info, gold, rewards);
@@ -334,10 +380,12 @@ function rewardScreen(n, info, gold, rw) {
     ${rw.relics.length ? `<h3>${n.type === 'boss' ? 'Choose a boss relic' : 'Relic'}</h3><div class="cards" id="rel">${rw.relics.map(id => relicCard(id)).join('')}</div>` : ''}
     ${rw.enchant ? `<h3>Paddle Enchantment</h3><div class="cards" id="ench"><div class="card icard r-rare" data-tip="${esc(tipFor.enchant(rw.enchant))}"><div class="icon">${ENCHANTS[rw.enchant].icon}</div><b>${ENCHANTS[rw.enchant].name}</b><small>click to bind to a flipper</small></div></div>` : ''}
     ${rw.potion ? `<button class="btn" id="pot" data-tip="${esc(tipFor.potion(rw.potion))}">Take potion: ${POTIONS[rw.potion].icon} ${POTIONS[rw.potion].name}</button>` : ''}
+    ${rw.ball ? `<h3>A new ball</h3><div class="cards" id="btype">${ballCard(rw.ball, '<small>click to take it</small>')}</div>` : ''}
     <h3>Choose an upgrade</h3><div class="cards" id="up">${rw.upgrades.map((u, i) => `<div class="card" data-i="${i}"><b>${u.name}</b><p>${kw(u.desc)}</p></div>`).join('')}</div>
     <button class="btn" id="skip">Continue</button>`);
   el.querySelectorAll('#rel .card').forEach(c => c.onclick = () => { gainRelic(c.dataset.id); rw.relics = []; rewardScreen(n, info, gold, rw); });
   const en = el.querySelector('#ench .card'); if (en) en.onclick = () => { const id = rw.enchant; rw.enchant = null; enchantScreen(id, () => rewardScreen(n, info, gold, rw)); };
+  const bt = el.querySelector('#btype .card'); if (bt) bt.onclick = () => { gainBallType(rw.ball); rw.ball = null; rewardScreen(n, info, gold, rw); };
   const p = el.querySelector('#pot'); if (p) p.onclick = () => { if (givePotion(rw.potion)) { rw.potion = null; rewardScreen(n, info, gold, rw); } else toast('Potion slots full'); };
   el.querySelectorAll('#up .card').forEach(c => c.onclick = () => { rw.upgrades[+c.dataset.i].apply(RUN.stats); rw.upgrades = []; afterReward(n); });
   el.querySelector('#skip').onclick = () => afterReward(n);
@@ -353,14 +401,15 @@ function afterReward(n) {
 function shopScreen(n) {
   if (!n.stock) n.stock = {
     relics: [randomRelicId(['common']), randomRelicId(['uncommon']), randomRelicId(['uncommon', 'rare'])].filter((v, i, a) => v && a.indexOf(v) === i),
-    potions: shuffle(Object.keys(POTIONS)).slice(0, 3), upgrades: randomUpgrades(2).map(u => u.id), gadget: null, heal: true, enchant: rnd(Object.keys(ENCHANTS)),
+    potions: shuffle(Object.keys(POTIONS)).slice(0, 3), ball: rnd(Object.keys(BALL_TYPES).filter(k => !(RUN.ballTypes || []).includes(k))) || null, upgrades: randomUpgrades(2).map(u => u.id), gadget: Math.random() < 0.5 ? rnd(FOUND_GADGETS.filter(g => g !== RUN.gadget)) : null, heal: true, enchant: rnd(Object.keys(ENCHANTS)),
   };
   const S = n.stock, rp = { common: 80, uncommon: 120, rare: 180, boss: 250 };
   const el = screen(`<h2>The Merchant</h2><p class="story">${LORE.shop}</p>
     <h3>Relics</h3><div class="cards">${S.relics.map(id => relicCard(id, `<button class="btn buy" data-k="relic" data-id="${id}">${price(rp[RELICS[id].rarity])}g</button>`)).join('')}</div>
     <h3>Potions</h3><div class="cards">${S.potions.map((id, i) => `<div class="card icard" data-tip="${esc(tipFor.potion(id))}"><div class="icon">${POTIONS[id].icon}</div><b>${POTIONS[id].name}</b><small>potion</small><button class="btn buy" data-k="potion" data-i="${i}">${price(POTIONS[id].price)}g</button></div>`).join('')}
-      ${S.gadget ? `<div class="card icard gadget" data-tip="${esc(tipFor.gadget(S.gadget))}"><div class="icon">${GADGETS[S.gadget].icon}</div><b>${GADGETS[S.gadget].name}</b><small>gadget (replaces yours)</small><button class="btn buy" data-k="gadget">${price(GADGETS[S.gadget].price)}g</button></div>` : ''}</div>
+      ${S.gadget ? `<div class="card icard gadget" data-tip="${esc(tipFor.gadget(S.gadget))}"><div class="icon">${GADGETS[S.gadget].icon}</div><b>${GADGETS[S.gadget].name}</b><small>gadget (replaces yours)</small><button class="btn buy" data-k="gadget">${price(GADGETS[S.gadget].price || 90)}g</button></div>` : ''}</div>
     ${S.enchant ? `<h3>Paddle Enchantment</h3><div class="cards"><div class="card icard r-rare" data-tip="${esc(tipFor.enchant(S.enchant))}"><div class="icon">${ENCHANTS[S.enchant].icon}</div><b>${ENCHANTS[S.enchant].name}</b><small>binds to one flipper</small><button class="btn buy" data-k="enchant">${price(ENCHANTS[S.enchant].price)}g</button></div></div>` : ''}
+    ${S.ball ? `<h3>Ball Smith</h3><div class="cards">${ballCard(S.ball, `<button class="btn buy" data-k="btype">${price(BALL_TYPES[S.ball].price)}g</button>`)}</div>` : ''}
     <h3>Services</h3><div class="cards">${S.upgrades.map((uid, i) => { const u = UPGRADES.find(x => x.id === uid); return `<div class="card"><b>${u.name}</b><p>${kw(u.desc)}</p><button class="btn buy" data-k="up" data-i="${i}">${price(60)}g</button></div>`; }).join('')}
       <div class="card"><b>Steel Ball</b><p>+1 ball to your pouch</p><button class="btn buy" data-k="ball">${price(35)}g</button></div>
       ${S.heal ? `<div class="card"><b>Healing Salve</b><p>Heal 30 HP</p><button class="btn buy" data-k="heal">${price(50)}g</button></div>` : ''}</div>
@@ -369,8 +418,9 @@ function shopScreen(n) {
     const k = b.dataset.k; let cost;
     if (k === 'relic') cost = price(rp[RELICS[b.dataset.id].rarity]);
     else if (k === 'potion') cost = price(POTIONS[S.potions[+b.dataset.i]].price);
-    else if (k === 'gadget') cost = price(GADGETS[S.gadget].price);
+    else if (k === 'gadget') cost = price(GADGETS[S.gadget].price || 90);
     else if (k === 'enchant') cost = price(ENCHANTS[S.enchant].price);
+    else if (k === 'btype') cost = price(BALL_TYPES[S.ball].price);
     else if (k === 'up') cost = price(60); else if (k === 'ball') cost = price(35); else cost = price(50);
     if (RUN.gold < cost) return toast('Not enough gold');
     if (k === 'potion' && RUN.potions.length >= RUN.stats.potionSlots) return toast('Potion slots full');
@@ -378,6 +428,7 @@ function shopScreen(n) {
     if (k === 'relic') { gainRelic(b.dataset.id); S.relics = S.relics.filter(x => x !== b.dataset.id); }
     else if (k === 'potion') { givePotion(S.potions[+b.dataset.i]); S.potions.splice(+b.dataset.i, 1); }
     else if (k === 'gadget') { RUN.gadget = S.gadget; S.gadget = null; }
+    else if (k === 'btype') { gainBallType(S.ball); S.ball = null; }
     else if (k === 'enchant') { const id = S.enchant; S.enchant = null; save(); return enchantScreen(id, () => shopScreen(n)); }
     else if (k === 'up') { UPGRADES.find(x => x.id === S.upgrades[+b.dataset.i]).apply(RUN.stats); S.upgrades.splice(+b.dataset.i, 1); }
     else if (k === 'ball') RUN.stats.balls++;
@@ -396,15 +447,29 @@ function eventScreen() {
     e2.querySelector('#ok').onclick = mapScreen;
   });
 }
+// Campfire: like a Slay the Spire fire. Rest heals; Scavenge finds +2 balls; Upgrade offers three random permanent upgrades, one of each
+// kind where it can (flipper training, a flipper enchantment, a new ball element that joins every launch from now on).
 function restScreen() {
-  const heal = Math.round(RUN.maxHp * 0.3), ups = randomUpgrades(3);
+  const heal = Math.round(RUN.maxHp * 0.3), scav = RUN.relics.includes('satchel') ? 4 : 2;
   const el = screen(`<h2>🔥 Campfire</h2><p class="story">${LORE.rest}</p>
     <div class="cards"><div class="card" id="heal"><div class="icon">❤</div><b>Rest</b><p>Heal ${heal} HP</p></div>
-    <div class="card" id="scav"><div class="icon">⚪</div><b>Scavenge</b><p>Search the camp: +2 balls</p></div>
-    ${ups.map((u, i) => `<div class="card up" data-i="${i}"><div class="icon">🔧</div><b>Train: ${u.name}</b><p>${kw(u.desc)}</p></div>`).join('')}</div>`);
+    <div class="card" id="upg"><div class="icon">🔨</div><b>Upgrade</b><p>Choose 1 of 3 permanent upgrades: train or enchant a flipper, or forge a new ball element</p></div>
+    <div class="card" id="scav"><div class="icon">⚪</div><b>Scavenge</b><p>Search the camp: +${scav} balls</p></div></div>`);
   el.querySelector('#heal').onclick = () => { RUN.hp = Math.min(RUN.maxHp, RUN.hp + heal); mapScreen(); };
-  el.querySelector('#scav').onclick = () => { RUN.stats.balls += 2; mapScreen(); };
-  el.querySelectorAll('.up').forEach(c => c.onclick = () => { ups[+c.dataset.i].apply(RUN.stats); mapScreen(); });
+  el.querySelector('#upg').onclick = () => campUpgrades();
+  el.querySelector('#scav').onclick = () => { RUN.stats.balls += scav; mapScreen(); };
+}
+function campUpgrades() {
+  const train = shuffle(UPGRADES).map(u => ({ icon: '🔧', name: 'Train: ' + u.name, desc: u.desc, take: () => { u.apply(RUN.stats); mapScreen(); } }));
+  const ench = shuffle(Object.keys(ENCHANTS)).map(id => ({ icon: ENCHANTS[id].icon, name: 'Enchant a flipper: ' + ENCHANTS[id].name, desc: ENCHANTS[id].desc, take: () => enchantScreen(id, mapScreen) }));
+  const balls = shuffle(Object.keys(BALL_TYPES).filter(k => !(RUN.ballTypes || []).includes(k))).map(k => ({ img: pxIco('ball_' + k, BALL_TYPES[k].icon), name: 'Forge: ' + BALL_TYPES[k].name, desc: BALL_TYPES[k].desc + ' It joins your launches for the rest of the run.', take: () => { gainBallType(k); save(); mapScreen(); } }));
+  const want = RUN.relics.includes('toolkit') ? 5 : 3, pick = [train[0], ench[0], balls[0]].filter(Boolean);
+  for (const o of shuffle([...train.slice(1), ...ench.slice(1), ...balls.slice(1)])) if (pick.length < want) pick.push(o);
+  const el = screen(`<h2>🔨 Upgrade</h2><p class="story">Choose one. It lasts the whole run.</p>
+    <div class="cards">${pick.map((u, i) => `<div class="card up" data-i="${i}"><div class="icon">${u.img || u.icon}</div><b>${u.name}</b><p>${kw(u.desc)}</p></div>`).join('')}</div>
+    <button class="btn" id="back">Back</button>`);
+  el.querySelectorAll('.up').forEach(c => c.onclick = () => pick[+c.dataset.i].take());
+  el.querySelector('#back').onclick = restScreen;
 }
 function treasureScreen() {
   const id = randomRelicId(['uncommon', 'rare']); if (id) gainRelic(id); else RUN.gold += 50;

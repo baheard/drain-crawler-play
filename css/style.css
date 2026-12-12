@@ -2,6 +2,15 @@
 html, body { margin: 0; height: 100%; background: #07040f; color: #e8e4ff; font-family: system-ui, -apple-system, Segoe UI, sans-serif; overscroll-behavior: none; }
 #app { height: 100%; display: flex; flex-direction: column; }
 .topbar { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; padding: 6px 12px; background: #120a24; border-bottom: 1px solid #2c1c50; font-size: 14px; }
+/* wizard progress: ◆ earned sigils, ◇ still needed; glows when wizard mode is ready for the boss */
+.map .themefill { opacity: .28; pointer-events: none; } .map .node text.themeicon { stroke: #6a30b0; stroke-width: .6px; paint-order: stroke; }
+.map .themering { fill: none; stroke-width: 3; stroke-dasharray: 5 3; } .map .themelabel { font-size: 9px; font-weight: 800; letter-spacing: 1px; text-anchor: middle; paint-order: stroke; stroke: #120a24; stroke-width: 3px; }
+.legend.themes span { font-weight: 700; cursor: help; } .splash .theme { font-weight: 700; max-width: 520px; margin: 4px auto; }
+.wiz { color: #c9a8ff; font-weight: 700; letter-spacing: 1px; white-space: nowrap; cursor: help; }
+.wiz.ready { color: #ffe680; text-shadow: 0 0 6px #b070ff, 0 0 12px #b070ff; animation: wizpulse 1.2s ease-in-out infinite; }
+@keyframes wizpulse { 50% { text-shadow: 0 0 2px #b070ff; } }
+.h-chapters .ch.sigil { opacity: .95; border: 1px solid #8a5cff; background: rgba(120, 70, 220, .14); margin-bottom: 6px; } .h-chapters .ch.sigil span { color: #c9a8ff; }
+.h-chapters .ch.wizline { opacity: 1; padding: 2px 6px; margin-bottom: 6px; }
 .topbar .hp { color: #f66; font-weight: 700; } .topbar .gold { color: #fd3; font-weight: 700; }
 .topbar .relics span, .topbar .potslot { font-size: 20px; cursor: pointer; }
 .potslot { display: inline-block; width: 28px; height: 28px; text-align: center; border: 1px solid #3a2a60; border-radius: 6px; margin-right: 3px; line-height: 26px; }
@@ -88,7 +97,7 @@ canvas { touch-action: none; display: block; }
 .h-score { font-size: 22px; margin-top: 6px; }
 .quest { text-align: left; background: rgba(0,0,0,.3); border-radius: 10px; padding: 10px 14px; margin: 14px 0; }
 .quest h3 { margin: 0 0 6px; text-align: center; } .quest div { margin: 4px 0; } .quest small { display: block; opacity: .65; margin-top: 8px; }
-.h-chapters .ch.side { opacity: .9; border: 1px dashed #6a5; margin-bottom: 6px; } .h-chapters .ch.side b { font-size: 13px; }
+.h-chapters .ch.mainhead { color: #ffd36a; font-size: 13px; margin: 4px 0 2px; } .h-chapters .ch.side { opacity: .9; border: 1px dashed #6a5; margin-top: 6px; opacity: .75; } .h-chapters .ch.side b { font-size: 13px; }
 .quest .side { color: #ad8; }
 .pot.sel { outline: 2px solid #fff; background: #3a2470; }
 .btn.focus { width: 100%; margin: 8px 0 0; font-weight: 700; background: #12284a; border-color: #4af; }
@@ -320,7 +329,7 @@ html, body { height: 100%; height: 100dvh; }
   .tablescreen .hud .h-name, .tablescreen .hud .h-zone, .tablescreen .hud .h-help, .tablescreen .hud .h-tilt { display: none; }
   .tablescreen .hud .h-chapters { order: 1; width: 100%; margin: 0; display: flex; gap: 4px; }
   .tablescreen .hud .h-chapters .ch { display: none; margin: 0; padding: 2px 6px; flex: 1; min-width: 0; }
-  .tablescreen .hud .h-chapters .ch.cur, .tablescreen .hud .h-chapters .ch.side { display: block; }
+  .tablescreen .hud .h-chapters .ch.cur, .tablescreen .hud .h-chapters .ch.mainhead, .tablescreen .hud .h-chapters .ch.side, .tablescreen .hud .h-chapters .ch.sigil { display: block; }
   .tablescreen .hud .h-chapters .ch b { font-size: 12px; } .tablescreen .hud .h-chapters .ch.side b { font-size: 11px; }
   .tablescreen .hud .h-score { order: 2; font-size: 20px; margin: 0; text-shadow: 2px 2px 0 var(--magenta); }
   .tablescreen .hud .h-target { order: 3; margin: 0; font-size: 11px; }
@@ -372,3 +381,10 @@ html, body { height: 100%; height: 100dvh; }
 
 .sheetbtn { font: inherit; font-size: 15px; line-height: 1; padding: 2px 6px; margin-left: -4px; border: 2px solid var(--ink, #14081f); border-radius: 8px; background: rgba(255,255,255,.12); cursor: pointer; }
 .sheetbtn:hover { background: rgba(255,255,255,.25); }
+/* relic rarity: the stronger the relic, the richer its card (common grey, uncommon blue, rare gold, boss red) */
+.card.r-common { border-color: #9a9aa8; }
+.card.r-uncommon { border-color: #4a9af0; box-shadow: 0 0 10px rgba(74,154,240,.45); }
+.card.r-rare { border-color: #ffc83a; box-shadow: 0 0 14px rgba(255,200,58,.6); }
+.card.r-boss { border-color: #ff4a5a; box-shadow: 0 0 16px rgba(255,74,90,.65); }
+.card.r-common small { color: #8a8a98; } .card.r-uncommon small { color: #2a7ad8; } .card.r-rare small { color: #c88a00; } .card.r-boss small { color: #d8202e; }
+.card.r-uncommon small, .card.r-rare small, .card.r-boss small { font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
