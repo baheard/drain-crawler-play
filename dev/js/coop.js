@@ -168,4 +168,4 @@ function coopLab(el) {
   on('#co-go', 'onclick', () => { pick(); coopSend({ t: 'start' }); });
 }
 { const c = new URLSearchParams(location.search).get('coop'); // an invite link opens the tab with the code filled in
-  if (c && /^[a-z]{4}$/i.test(c)) setTimeout(() => { COOP.invite = c.toUpperCase(); LAB.tab = 'coop'; labScreen(); }, 0); }
+  if (c && /^[a-z]{4}$/i.test(c)) addEventListener('load', () => { COOP.invite = c.toUpperCase(); LAB.tab = 'coop'; labScreen(); }); } // 'load', not sooner: over the internet the later scripts are still on their way
