@@ -26,7 +26,26 @@
     flushing = false;
   }
 
-  function close() { if (!box) return; box.remove(); box = null; const t = paused; paused = null; if (t && t.paused && !t.stopped && !t.over) t.togglePause(); }
+  // Talk instead of typing: the browser's own speech-to-text (Chrome, Edge, Safari; no button where it's missing). It writes into the note, so it can be fixed before sending.
+  const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const MIC_SAYS = { 'not-allowed': 'The microphone is blocked. Allow it in your browser, then try again.', 'service-not-allowed': 'This browser won\'t allow speech here.', 'audio-capture': 'No microphone found.', network: 'Speech needs an internet connection.', 'language-not-supported': 'Speech doesn\'t know your language.' };
+  let mic = null; // { stop() } while listening
+  function listen(note, btn, say) {
+    const phone = /Android/i.test(navigator.userAgent), me = { on: true }; let rec = null, quick = 0;
+    const look = on => { btn.classList.toggle('on', on); btn.setAttribute('aria-pressed', on); btn.textContent = on ? '⏹ Stop' : '🎤 Speak'; };
+    const end = text => { if (!me.on) return; me.on = false; if (mic === me) mic = null; look(false); say.textContent = text || ''; };
+    me.stop = () => { end(); try { rec.stop(); } catch (e) { } };
+    const start = () => { // the browser stops by itself after a silence, so start again until Stop is pressed
+      const before = note.value.trimEnd(), at = Date.now(); rec = new Speech(); rec.lang = navigator.language || 'en-US'; rec.interimResults = true; rec.continuous = !phone; // Android repeats itself in continuous mode
+      rec.onresult = e => { if (!me.on) return; const said = [...e.results].map(x => x[0].transcript.trim()).filter(Boolean).join(' '); note.value = (before + (before && said ? ' ' : '') + said).slice(0, 4000); note.scrollTop = note.scrollHeight; write(WAIT + '-draft', note.value); };
+      rec.onerror = e => { if (e.error !== 'no-speech' && e.error !== 'aborted') end(MIC_SAYS[e.error] || 'The microphone stopped working.'); };
+      rec.onend = () => { if (!me.on) return; quick = Date.now() - at < 500 ? quick + 1 : 0; if (quick > 3) return end('The microphone stopped working.'); start(); };
+      try { rec.start(); } catch (e) { end('The microphone stopped working.'); }
+    };
+    mic = me; look(true); say.textContent = 'Listening…'; start();
+  }
+
+  function close() { if (!box) return; if (mic) mic.stop(); box.remove(); box = null; const t = paused; paused = null; if (t && t.paused && !t.stopped && !t.over) t.togglePause(); }
   function open() {
     if (box) return;
     const t = window.DC && DC.t; if (t && !t.paused && !t.stopped && !t.over && document.querySelector('.tablescreen')) { t.togglePause(); paused = t; }
@@ -38,19 +57,21 @@
       #fb-box textarea, #fb-box input { width: 100%; box-sizing: border-box; font: inherit; color: #14081f; background: #fffaf0; border: 3px solid #14081f; border-radius: 10px; padding: 8px 10px; user-select: text; -webkit-user-select: text; } #fb-box textarea { resize: vertical; min-height: 110px; }
       #fb-box small { display: block; margin: 10px 0; font-size: 13px; } #fb-box .row { display: flex; gap: 10px; align-items: center; } #fb-box .say { flex: 1; font-size: 14px; font-weight: 600; }
       #fb-box button { font: 700 16px "Fredoka", system-ui, sans-serif; min-height: 44px; padding: 8px 18px; border: 3px solid #14081f; border-radius: 10px; background: #d8c08a; color: #14081f; cursor: pointer; } #fb-box button[type=submit] { background: #6a2fc0; color: #fff; } #fb-box button:disabled { opacity: .5; }
+      #fb-box .mic { margin-top: 6px; } #fb-box .mic.on { background: #b3262e; color: #fff; }
     </style><form><h2>💬 Feedback</h2>
-      <label for="fb-note" style="margin-top:0">What happened, or what do you think?</label><textarea id="fb-note" maxlength="4000"></textarea>
+      <label for="fb-note" style="margin-top:0">What happened, or what do you think?</label><textarea id="fb-note" maxlength="4000"></textarea>${Speech ? '<div class="row"><button type="button" class="mic" aria-pressed="false">🎤 Speak</button><span class="say heard" role="status"></span></div>' : ''}
       <label for="fb-name">Your name (optional)</label><input id="fb-name" maxlength="40" autocomplete="off">
-      <small>It also sends your hero, your table and what kind of browser you have.</small>
-      <div class="row"><button type="submit">Send</button><button type="button" class="no">Cancel</button><span class="say" role="status"></span></div></form>`;
+      <small>It also sends your hero, your table and what kind of browser you have.${Speech ? ' Speaking uses your browser\'s speech-to-text; only the words are sent to us.' : ''}</small>
+      <div class="row"><button type="submit">Send</button><button type="button" class="no">Cancel</button><span class="say sent" role="status"></span></div></form>`;
     document.body.appendChild(box);
     const $ = s => box.querySelector(s), note = $('#fb-note'), name = $('#fb-name'), about = context();
     note.value = read(WAIT + '-draft', ''); name.value = read(NAME, '');
-    note.oninput = () => write(WAIT + '-draft', note.value); // closing by accident loses nothing
+    note.oninput = () => { if (mic) mic.stop(); write(WAIT + '-draft', note.value); }; // closing by accident loses nothing
+    if (Speech) $('.mic').onclick = () => { if (mic) mic.stop(); else listen(note, $('.mic'), $('.heard')); };
     $('.no').onclick = close;
     $('form').onsubmit = async e => {
-      e.preventDefault(); const text = note.value.trim(); if (!text) { $('.say').textContent = 'Write something first.'; note.focus(); return; }
-      const me = box, item = { ...about, note: text, name: name.value.trim() }; write(NAME, item.name); $('[type=submit]').disabled = true; $('.say').textContent = 'Sending…';
+      e.preventDefault(); if (mic) mic.stop(); const text = note.value.trim(); if (!text) { $('.sent').textContent = 'Write something first.'; note.focus(); return; }
+      const me = box, item = { ...about, note: text, name: name.value.trim() }; write(NAME, item.name); $('[type=submit]').disabled = true; $('.sent').textContent = 'Sending…';
       const ok = await post(item); if (!ok) write(WAIT, [...read(WAIT, []), item].slice(-20));
       write(WAIT + '-draft', ''); if (box !== me) return;
       $('form').innerHTML = `<h2>${ok ? 'Sent. Thank you!' : 'Saved for later'}</h2><p>${ok ? 'It went straight to the people making the game.' : 'It couldn\'t be sent right now. It will go by itself next time you open the game.'}</p><button type="button">Close</button>`;
