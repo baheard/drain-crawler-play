@@ -231,7 +231,7 @@
     const sky = ['#0a0618', '#120a26', '#1c0e34', '#2a1240', '#3e1848', '#5a2048', '#7a2a40'];
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const f = y / 120 * (sky.length - 1) + ((x + y) % 2 ? 0.25 : -0.25), k = Math.max(0, Math.min(sky.length - 1, Math.round(f))); px(x, y, 1, 1, sky[k]); } // dithered dusk
     const stars = []; for (let i = 0; i < 70; i++) stars.push({ x: rr() * W | 0, y: rr() * 80 | 0, p: rr() * 6, big: rr() < 0.15 });
-    { const mx = Math.round(W * 0.8), my = 34; for (let j = -11; j <= 11; j++) for (let i = -11; i <= 11; i++) { const d = Math.hypot(i, j); if (d < 10.5) px(mx + i, my + j, 1, 1, d > 9 ? '#d8c8a8' : (i + j * 0.6 > 3 ? '#c8b898' : '#f4ead0')); else if (d < 16 && (i + j) % 2 === 0) px(mx + i, my + j, 1, 1, '#3a2050'); } // moon and halo
+    { const mx = Math.round(W * 0.8), my = 34; for (let j = -15; j <= 15; j++) for (let i = -15; i <= 15; i++) { const d = Math.hypot(i, j); if (d < 10.5) px(mx + i, my + j, 1, 1, d > 9 ? '#d8c8a8' : (i + j * 0.6 > 3 ? '#c8b898' : '#f4ead0')); else if (d < 14.5 && (i + j) % 2 === 0) px(mx + i, my + j, 1, 1, '#3a2050'); } // moon and halo
       [[-3, -2, 2], [3, 3, 3], [-4, 4, 1]].forEach(([x, y, r]) => { for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (Math.hypot(i, j) <= r) px(mx + x + i, my + y + j, 1, 1, '#c0ae8c'); }); }
     const ridge = (base, amp, col, step) => { let y = base; for (let x = 0; x < W; x++) { if (x % step === 0) y = base + (rr() - 0.5) * amp; px(x, y, 1, H - y, col); } };
     ridge(118, 26, '#2a1234', 9); ridge(132, 18, '#1c0c26', 6);

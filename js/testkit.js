@@ -62,6 +62,37 @@
       Math.random = () => { s += 0x6D2B79F5; let z = s; z = Math.imul(z ^ z >>> 15, z | 1); z ^= z + Math.imul(z ^ z >>> 7, z | 61); return ((z ^ z >>> 14) >>> 0) / 4294967296; }; return this; },
     unseed() { if (this.realRandom) Math.random = this.realRandom; return this; },
 
+    // ---- vet a table ---- DC.vet('gauntlet') plays it with nobody at the controls and reports what a person would complain about:
+    //   shots: the ball rolls down each inlane and is flipped at 22 moments, 1/120 s apart, a side; what each flip reached
+    //   play:  a clumsy bot plays `secs` seconds; ball time, where balls drain, what never gets hit, and balls that came to rest (stuck)
+    vet(layout, { zone = 'arcade', secs = 240, seed = 7 } = {}) {
+      const was = typeof RUN !== 'undefined' && RUN; if (typeof RUN !== 'undefined' && (!RUN || !RUN.lab)) labRun('bruiser');
+      this.seed(seed); const t = this.battle(zone, layout, { node: { lab: true, allRamps: true } }), self = this; t.hazards.length = 0; t.run.hp = t.run.maxHp = 1e6;
+      const tally = (o, k) => { o[k] = (o[k] || 0) + 1; }, shots = { left: {}, right: {} }, ride = t.rideRamp; let onRide = null;
+      t.rideRamp = function (b, dt) { const rp = b.ramp.rp, i = t.ramps.indexOf(rp); ride.call(t, b, dt); if (!b.ramp && onRide) onRide(i, rp.flash === 0.8); };
+      const prog = t.progress; let onHit = null; t.progress = function (k, n) { if (k !== 'score' && onHit) onHit(k); return prog.call(t, k, n); };
+      for (const side of ['left', 'right']) for (let n = 0; n < 22; n++) {
+        t.balls.length = 0; t.banks.forEach(b => { b.reset = 0; b.targets.forEach(x => x.alive = true); }); t.locks = 0; this.flippers(); const x = side === 'left' ? 76 : 369, got = new Set(); let top = 999;
+        const b = this.place(x, 630 + t.low, 0, 40), f = t.flippers[side === 'left' ? 0 : 1]; let on = -1, done = false, at = 0;
+        onRide = (i, made) => got.add((made ? 'ramp' : 'ramp-short') + i); onHit = k => { if (k !== 'ramp' && k !== 'sling') got.add(k); };
+        t.paused = false; for (let i = 0; i < 1000; i++) { const along = (b.x - f.px) * f.side; if (on < 0 && along > 8 && b.y > f.py - 30) on = 0;
+          if (on >= 0 && !done) { if (on++ >= n) { this.flip(side, true); done = true; at = i; } }
+          this.update0.call(t, 1 / 120); if (!b.ramp) top = Math.min(top, b.y); if (done && i > at + 40 && b.vy > 0 && b.y > 620 + t.low || !t.balls.includes(b)) break; }
+        this.flip(side, false); tally(shots[side], top < 150 ? 'reaches top' : top < 400 ? 'reaches middle' : 'stays low'); got.forEach(k => tally(shots[side], k)); (shots.sweep = shots.sweep || []).push(side[0] + n + ':' + (done ? [...got].join('+') || Math.round(top) : 'missed')); }
+      // the bot
+      t.balls.length = 0; this.flippers(); const hits = {}, drains = { left: 0, middle: 0, right: 0 }, stuck = [], rides = {}; let live = 0, balls = 0;
+      onHit = k => tally(hits, k); onRide = (i, made) => tally(rides, (made ? 'made ' : 'short ') + i); const dr = t.drain; t.drain = function (b) { drains[b.x < 100 ? 'left' : b.x > 345 ? 'right' : 'middle']++; balls++; return dr.call(t, b); };
+      t.addBallToLane(true); const hold = { left: 0, right: 0 }, rest = new Map();
+      for (let i = 0; i < secs * 60; i++) { t.paused = false; t.locks = 0; t.run.hp = 1e6; if (!t.balls.length) t.addBallToLane(true);
+        for (const side of ['left', 'right']) { const f = t.flippers[side === 'left' ? 0 : 1]; if (hold[side] > 0 && --hold[side] === 0) this.flip(side, false);
+          if (!hold[side]) for (const b of t.balls) { const al = (b.x - f.px) * f.side; if (!b.ramp && al > 14 + Math.random() * 46 && al < 66 && b.y > f.py - 26 && b.y < f.py + 50 && b.vy > -50) { this.flip(side, true); hold[side] = 14; break; } } }
+        for (const b of t.balls) if (!b.inLane()) { if (t.balls.length) live += 1 / 60 / t.balls.length; if (b.ramp || b.captured > 0 || b.frozen > 0 || b.y > 640 + t.low) { rest.delete(b); continue; }
+          const r = rest.get(b); if (!r || Math.hypot(b.x - r.x, b.y - r.y) > 12) rest.set(b, { x: b.x, y: b.y, n: 0 }); else if (++r.n === 90) stuck.push([Math.round(b.x), Math.round(b.y)]); }
+        this.update0.call(t, 1 / 60); }
+      t.paused = true; this.unseed(); const r = { layout, shots, play: { 'seconds per ball': r1(live / Math.max(1, balls)), balls, drains, hits, rides, stuck }, over: t.over };
+      t.stop(); return r;
+    },
+
     // ---- picture ----
     overlay(on = true) { this.showOverlay = on; if (this.t) { this.t.resize(); } return this; },
     drawOverlay(t) {

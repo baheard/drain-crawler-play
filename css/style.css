@@ -101,7 +101,7 @@ canvas { touch-action: none; display: block; }
 .quest .side { color: #ad8; }
 .pot.sel { outline: 2px solid #fff; background: #3a2470; }
 .btn.focus { width: 100%; margin: 8px 0 0; font-weight: 700; background: #12284a; border-color: #4af; }
-#tip { position: fixed; display: none; z-index: 20; max-width: 300px; background: #1b1036; border: 1px solid #a8f; border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.4; pointer-events: none; box-shadow: 0 6px 20px rgba(0,0,0,.6); }
+#tip { position: fixed; display: none; z-index: 200; max-width: 300px; background: #1b1036; border: 1px solid #a8f; border-radius: 8px; padding: 8px 10px; font-size: 13px; line-height: 1.4; pointer-events: none; box-shadow: 0 6px 20px rgba(0,0,0,.6); }
 [data-tip] { cursor: help; }
 .pot[data-tip], .btn[data-tip] { cursor: pointer; }
 .card .kit { text-align: left; font-size: 12px; margin-top: 8px; }
@@ -247,6 +247,7 @@ kbd { display: inline-block; font-family: var(--body); font-weight: 700; font-si
 .ptext i { font-size: 11px; opacity: .6; }
 .pitem kbd { font-size: 16px; padding: 5px 9px; }
 .pm-box .kw { color: #8a2be2; border-bottom-color: #8a2be2; }
+.quest .kw, .quest .kw * { color: #7a1fc8; border-bottom-color: #7a1fc8; } /* keywords on the parchment quest box: deep violet, the gold was unreadable on parchment */
 .pm-keys { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; text-align: left; font-size: 12px; margin-top: 12px; border-top: 2px dashed rgba(20,8,31,.25); padding-top: 10px; }
 
 /* compact hero kit */
@@ -318,7 +319,7 @@ details.how summary { cursor: pointer; font-size: 18px; }
 
 /* ===== Phone layout: slim HUD strip on top, table fills the rest ===== */
 html, body { height: 100%; height: 100dvh; }
-.tablescreen, .tablescreen canvas { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.tablescreen, .tablescreen * { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 @media (max-width: 760px), (orientation: portrait) {
   body:has(.tablescreen) .topbar { padding: 4px 10px; gap: 6px; flex-wrap: nowrap; overflow: hidden; }
   body:has(.tablescreen) .topbar .relics, body:has(.tablescreen) .topbar .pots, body:has(.tablescreen) .topbar .fb-top, body:has(.tablescreen) .topbar > span:not(.who):not(.hp):not(.gold) { display: none; }
@@ -388,3 +389,10 @@ html, body { height: 100%; height: 100dvh; }
 .card.r-boss { border-color: #ff4a5a; box-shadow: 0 0 16px rgba(255,74,90,.65); }
 .card.r-common small { color: #8a8a98; } .card.r-uncommon small { color: #2a7ad8; } .card.r-rare small { color: #c88a00; } .card.r-boss small { color: #d8202e; }
 .card.r-uncommon small, .card.r-rare small, .card.r-boss small { font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+
+/* table rules page (pause, then R) */
+.pm-rules { text-align: left; max-height: 62vh; overflow-y: auto; font-size: 14px; line-height: 1.4; padding-right: 6px; }
+.pm-rules h3 { margin: 4px 0 8px; font-size: 17px; }
+.pm-rules h4 { margin: 12px 0 4px; font-size: 14px; color: #4a1f7a; }
+.pm-rules p { margin: 2px 0 6px; opacity: .9; } .pm-rules ul { margin: 2px 0 6px; padding-left: 20px; } .pm-rules li { margin: 2px 0; }
+.pm-rules small { opacity: .65; }

@@ -83,15 +83,9 @@ function enchantScreen(id, done) {
     <div class="card icard" data-s="R"><div class="icon">⟍</div><b>Right flipper</b><small>${cur('R')}</small></div></div>`);
   el.querySelectorAll('.card[data-s]').forEach(c => c.onclick = () => { RUN.paddles[c.dataset.s] = id; save(); done(); });
 }
-// Feedback goes to GitHub issues on the public play repo (tester needs a GitHub account).
-const GAME_VERSION = 'v0.28';
-function feedbackUrl() {
-  const r = typeof RUN !== 'undefined' && RUN ? RUN : null;
-  const ctx = r ? `Hero: ${CHARACTERS[r.char] ? CHARACTERS[r.char].name : r.char} · Act ${r.act} · HP ${r.hp}/${r.maxHp} · ${r.stats.balls} balls` : 'Title screen';
-  const body = `**What happened / what do you think?**\n\n\n\n---\n_${GAME_VERSION} · ${ctx}_`;
-  return 'https://github.com/baheard/drain-crawler-play/issues/new?title=' + encodeURIComponent('Feedback: ') + '&body=' + encodeURIComponent(body.replace(/\\n/g, '\n'));
-}
-const feedbackBtn = cls => `<a class="${cls}" href="#" onclick="window.open(feedbackUrl(), '_blank', 'noopener'); return false;" data-tip="Send feedback">💬 Feedback</a>`;
+// The box itself, and where it goes, is js/feedback.js.
+const GAME_VERSION = 'after v0.29'; // the published site sets its own label (window.BUILD, tools/build-site.mjs)
+const feedbackBtn = cls => `<a class="${cls}" href="#" data-tip="Send feedback">💬 Feedback</a>`;
 function topbar() {
   const r = RUN;
   const relics = r.relics.map(id => `<span class="relic r-${RELICS[id].rarity}" data-tip="${esc(tipFor.relic(id))}">${RELICS[id].icon}</span>`).join('');
@@ -361,8 +355,8 @@ function tableDone(n, info) {
   RUN.kills += info.kills; RUN.tables++;
   if (info.dead || !info.win) return gameOver((info.dead ? 'Your hero has fallen in battle.' : `Your pouch is empty — the quest ended at Chapter ${info.chapter + 1} of ${info.chapters}.`) + '<br><i>' + lore(LORE.lose, n) + '</i>');
   const f = floorIndex(RUN.row);
-  const base = Math.round((18 + f * 1.5) * (n.type === 'elite' ? 1.8 : n.type === 'boss' ? 3 : 1) * RUN.stats.goldMult);
-  const gold = base + info.gold; RUN.gold += gold;
+  const base = (18 + f * 1.5) * (n.type === 'elite' ? 1.8 : n.type === 'boss' ? 3 : 1);
+  const gold = Math.round((base + info.gold) * RUN.stats.goldMult); RUN.gold += gold; // Gold Mult covers the win reward and all gold earned during the battle
   const ballGain = (n.type === 'boss' ? 3 : 1) + (RUN.relics.includes('spare_tire') ? 1 : 0); RUN.stats.balls += ballGain; info.ballGain = ballGain;
   if (RUN.relics.includes('bulwark')) RUN.hp = Math.min(RUN.maxHp, RUN.hp + 10);
   const rewards = { upgrades: randomUpgrades(3), potion: Math.random() < 0.35 || (RUN.relics.includes('alchemist') && Math.random() < 0.5) ? rnd(Object.keys(POTIONS)) : null,

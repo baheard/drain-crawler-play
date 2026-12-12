@@ -12,12 +12,12 @@ const SHEET = [
   ['🌀 Spring', 'Kickbacks: the left outlane kicker.', [
     ['kickCharges', 'Kickback charges', v => String(v), v => `Each new ball starts with ${v} kickback charge${v === 1 ? '' : 's'}. A charge saves a ball that falls down the left outlane.`],
     ['kickback', 'Kickback points', v => fmtN(v), v => `Each kickback scores ${fmtN(v)} points.`]]],
-  ['◉ Fortune', 'Gold.', [
-    ['goldMult', 'Gold', v => '×' + v.toFixed(2), v => `Gold rewards are multiplied by ${v.toFixed(2)}.`]]],
-  ['✨ Flair', 'Mult: every point you score is multiplied by it.', [
+  ['◉ Fortune', 'Gold for winning battles.', [
+    ['goldMult', 'Gold Mult', v => '×' + v.toFixed(2), v => `All gold from a battle is ×${v.toFixed(2)}: the reward for winning, plus everything earned during it (glory, Quick Escape, relics).`]]],
+  ['✨ Tempo', 'Mult: every point you score is multiplied by it.', [
     ['mult', 'Base Mult', v => '×' + v.toFixed(2), v => `Every point you score is ×${v.toFixed(2)}, before combos. 1,000 points from a bumper chain becomes ${fmtN(Math.round(1000 * v))}.`]]],
   ['🎯 Precision', 'Skill shots.', [
-    ['skillBand', 'Skill-shot window', v => '×' + v.toFixed(2), v => `The plunger's Perfect Start band is ${Math.round(0.14 * v * 100)}% of the plunger's travel wide (base 14%).`],
+    ['skillBand', 'Skill-shot window', v => '×' + v.toFixed(2), v => `The plunger's Perfect Start band is ${Math.round(0.07 * v * 100)}% of the plunger's travel wide (base 7%).`],
     ['perfect', 'Perfect Start reward', fmtN, v => `A Perfect Start scores ${fmtN(v)} points.`],
     ['multReq', 'Easier Mult bonuses', v => '×' + v.toFixed(2), v => `Hit-count targets for Mult bonuses are ${Math.round(v * 100)}% of normal${v < 1 ? ' (easier; a lane set also needs one lane fewer)' : ''}.`, { onlyIfChanged: true }]]],
   ['🎒 Health and gear', 'What you carry.', [
@@ -29,12 +29,11 @@ const SHEET_HELP = {
   '💪 Power': 'How hard the flippers send the ball, and how much a monster hit hurts. Faster balls also hit harder.',
   '🛡 Guard': 'Protection when a ball drains: the ball save at the start of each ball, and how much HP a drain costs.',
   '🌀 Spring': 'The kickback in the left outlane fires the ball back up. Each charge saves one ball that falls down there.',
-  '◉ Fortune': 'How much gold you earn from battles.',
-  '✨ Flair': 'Your Mult. Every point you score is multiplied by it. Base Mult is what your Mult starts at in each battle; bonuses during the battle raise it from there.',
+  '✨ Tempo': 'Your Mult. Every point you score is multiplied by it. Base Mult is what your Mult starts at in each battle; bonuses during the battle raise it from there.',
   '🎯 Precision': 'Skill shots: the Perfect Start window when you pull the plunger, and its reward.',
   '🎒 Health and gear': 'Your health, the balls left in your pouch for the whole run, and how many potions you can carry.',
 };
-// points per table part: shown in their own smaller box so Flair stays readable
+// points per table part: shown in their own smaller box so Tempo stays readable
 const SHEET_PARTS = [
     ['bumper', 'Bumper', fmtN, v => `${fmtN(v)} points per bumper hit.`], ['sling', 'Slingshot', fmtN, v => `${fmtN(v)} points per slingshot hit.`],
     ['lane', 'Top lane', fmtN, v => `${fmtN(v)} points per lane.`], ['laneSet', 'Lane set', fmtN, v => `${fmtN(v)} points for lighting every top lane.`],
@@ -79,7 +78,7 @@ function sheetOpen() {
     #sheet .x { float: right; font: inherit; font-size: 18px; background: none; border: 0; color: #fff; cursor: pointer; }
   </style><div class="sh"><button class="x" title="Close (Esc)">✕</button>
     <h2>${RUN.charIcon} ${c.name}</h2><p class="sub">Act ${RUN.act} · ◉ ${RUN.gold} gold. Hover any stat to see what it does. Green = better than your start, red = worse.</p>
-    <div class="grid">${SHEET.map(([name, blurb, rows]) => `<div class="grp"><h3>${name} <span class="q" data-tip="${esc(SHEET_HELP[name] || blurb)}">?</span></h3><p>${blurb}</p>${rows.map(row).join('')}</div>`).join('')}</div>
+    <div class="grid">${SHEET.map(([name, blurb, rows]) => `<div class="grp"><h3>${name} ${SHEET_HELP[name] ? `<span class="q" data-tip="${esc(SHEET_HELP[name])}">?</span>` : ''}</h3><p>${blurb}</p>${rows.map(row).join('')}</div>`).join('')}</div>
     ${bonus.length ? `<div class="grp parts"><h3>🎰 Table part bonuses</h3><p>Parts that score more than normal, from upgrades and relics.</p><div class="pgrid">${bonus.map(row).join('')}</div></div>` : ''}
     <details class="help"><summary>ℹ Point values for every table part</summary><div class="pgrid">${SHEET_PARTS.map(([k, label]) => `<div class="sh-row"><span>${label}</span><b>${fmtN(s[k])}</b></div>`).join('')}</div><p>Points per hit, before Mult.</p></details>
     <div class="kit"><b>Kit:</b> ${kit || '—'}</div></div>`;

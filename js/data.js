@@ -20,6 +20,10 @@ const RAMPS_FROM = [3, 6];      // ramps arrive with progress: floors 0-2 plain,
 const PROVING_GROUNDS = 2;        // first N battles: unlimited kickbacks both sides, drains cost nothing
 const VOLT_HITS = 3; // lightning coat (mountain ramps): monster hits it lasts, each arcing to two more monsters
 const MUD_LEVELS = 3, MUD_DRAG = 0.35; // mud status: any pass through a patch coats the ball back to MUD_LEVELS; each flipper hit knocks off one level; drag per level per second (× hazardScale)
+const LETTER_OFF_FROM_ACT = 2;     // from this act on, hitting a lit bonus-word letter again turns it off
+const LETTER_OFF_GRACE = 0.8;      // seconds after a letter lights (or goes off) before another hit can flip it, so one bounce doesn't undo it
+const BAND_HALF = 0.035;           // later balls: the plunger's Perfect Start band is 2x this wide (7% of the travel), before Steady Hand
+const GOLF_UP = 0.9, GOLF_DOWN = 1.2, GOLF_ZONE = 0.1, GOLF_HALF = 0.07; // first ball's golf meter: rise/fall speed per second, gold zone centre and half-width
 const SEALED_ACTS = 1;            // in acts 1..N the outlanes are sealed: balls can only drain down the center
 const CHAOS_FROM_ACT = 3;         // from this act on, every battle gets a random curse
 // Focus (slow-mo to pick items). Per act: [time speed while focused, real seconds it lasts]. Cooldown between uses.
@@ -117,7 +121,7 @@ const RELICS = {
     onHit: (g, k, b) => { if (k !== 'orbit' && k !== 'ramp') return; const f = g.flags; f['tour_' + k] = g.time; const o = k === 'orbit' ? 'ramp' : 'orbit';
       if (g.time - (f['tour_' + o] || -99) < 6) { f.tour_orbit = f.tour_ramp = -99; g.banner('GRAND TOUR!'); g.addMult(1); g.award('tour', 5000, 222, 200, b); } } },
   potion_belt: { name: 'Potion Belt', icon: '🎒', rarity: 'common', tag: 'Utility', desc: '+1 potion slot.', onGain: s => { s.potionSlots++; } },
-  gold_tooth: { name: 'Gold Tooth', icon: '🦷', rarity: 'common', tag: 'Utility', desc: '+25% gold from tables.', onGain: s => { s.goldMult += 0.25; } },
+  gold_tooth: { name: 'Gold Tooth', icon: '🦷', rarity: 'common', tag: 'Utility', desc: '+0.25 Gold Mult: all gold from battles.', onGain: s => { s.goldMult += 0.25; } },
   lucky_coin: { name: 'Lucky Coin', icon: '🪙', rarity: 'common', tag: 'Utility', desc: 'Shop prices −20%.' },
   overachiever: { name: 'Overachiever', icon: '📈', rarity: 'common', tag: 'Utility', desc: 'Cash out: +1 gold per 5% over target (max 40).', onCashOut: (g, info) => { info.gold += Math.min(40, Math.max(0, Math.floor((g.score / g.target - 1) * 20))); } },
   magnet_core: { name: 'Magnet Core', icon: '🧲', rarity: 'uncommon', tag: 'Utility', desc: 'Bumpers gently pull the ball toward them.', onTableStart: g => { g.magnet = true; } },
@@ -147,6 +151,11 @@ const RELICS = {
   // --- Perfect Start build ---
   opening_gambit: { name: 'Opening Gambit', icon: '♞', rarity: 'uncommon', tag: 'Perfect Start', desc: 'A Perfect Start also gives ×2 points for 15s.', onPerfect: g => g.buff('gambit', 15), scoreMult: g => g.buffs.gambit > 0 ? 2 : 1 },
   steady_hand: { name: 'Steady Hand', icon: '🎯', rarity: 'common', tag: 'Perfect Start', desc: 'Perfect Start power bands are 60% wider and pay +1500 points.', onGain: s => { s.skillBand *= 1.6; s.perfect += 1500; } },
+  // --- Bonus Word build ---
+  well_read: { name: 'Well Read', icon: '📖', rarity: 'uncommon', tag: 'Bonus Word', desc: 'Spelling the bonus word also gives +1 Mult and 25 gold.', onSpell: g => { g.addMult(1, 'WELL READ'); g.addGold(25); } },
+  quick_study: { name: 'Quick Study', icon: '✒', rarity: 'common', tag: 'Bonus Word', desc: 'Each bonus-word letter you light gives +0.2 Mult.', onLetter: g => g.addMult(0.2) },
+  bookmark: { name: 'Bookmark', icon: '🔖', rarity: 'uncommon', tag: 'Bonus Word', desc: 'Lit bonus-word letters never switch off.', keepLetters: () => true },
+  lexicon: { name: 'Lexicon', icon: '📚', rarity: 'rare', tag: 'Bonus Word', desc: 'Spelling the bonus word heals 15 HP and launches a bonus ball.', onSpell: g => { g.heal(15); g.spawnBall(); } },
   first_blood: { name: 'First Blood', icon: '🩸', rarity: 'uncommon', tag: 'Perfect Start', desc: 'A Perfect Start launches a bonus ball.', onPerfect: g => g.spawnBall() },
 };
 
@@ -220,9 +229,10 @@ const ZONES = {
   village: { name: 'Castle Village', color: '#da8', accent: '#6cf', bg: ['#241a12', '#0a0604'], enemy: { name: 'Bandit', icon: '🥷', kind: 'bandit' }, hazard: null, desc: 'Cobbled streets under the castle walls. Bandits lurk.' },
   mountain: { name: 'Thunderpeak Crags', color: '#acd', accent: '#fc5', bg: ['#1a1e26', '#06070a'], enemy: { name: 'Rock Golem', icon: '🗿', kind: 'golem' }, hazard: 'wind', desc: 'High passes. Mountain gusts push the ball sideways.' },
   snow: { name: 'Frostfang Tundra', color: '#9df', accent: '#fff', bg: ['#16202e', '#05080e'], enemy: { name: 'Yeti', icon: '❄', kind: 'yeti' }, hazard: 'ice', desc: 'Ice sheets: the ball skates faster across them.' },
+  coast: { name: 'Saltspray Coast', color: '#6de0e0', accent: '#ffd08a', bg: ['#0a1e26', '#02080c'], enemy: { name: 'Drowned Sailor', icon: '☠', kind: 'skeleton' }, hazard: 'sand', desc: 'Wet sand bogs the ball down. Giant clams spit pearls, and can only be hurt while their shell is open.' },
   ruins: { name: 'Ancient Ruins', color: '#cb8', accent: '#5fd', bg: ['#1e1c14', '#080704'], enemy: { name: 'Skeleton', icon: '💀', kind: 'skeleton' }, hazard: 'sand', desc: 'Crumbling halls half-buried in drifting sand.' },
 };
-const ACT_ZONES = [['arcade', 'swamp', 'jungle', 'village'], ['lava', 'desert', 'court', 'mountain', 'ruins'], ['snow', 'mountain', 'ruins', 'lava', 'desert', 'swamp', 'court']];
+const ACT_ZONES = [['arcade', 'swamp', 'jungle', 'village'], ['lava', 'desert', 'court', 'mountain', 'ruins', 'coast'], ['snow', 'mountain', 'ruins', 'lava', 'desert', 'swamp', 'court', 'coast']];
 
 // Table layouts. Playfield x 20..425, y 60..540 is free for layout content.
 const LAYOUTS = {
@@ -259,8 +269,40 @@ const LAYOUTS = {
     ramps: [{ ctrl: [[296, 440], [322, 350], [338, 250], [322, 150], [260, 98], [180, 96], [110, 125], [64, 200], [46, 320], [50, 440], [66, 540]], up: 1100,
         fork: 4, split: [[215, 104], [168, 122], [140, 165]] },
       { ctrl: [[150, 440], [146, 370], [158, 300], [186, 245], [212, 205]], up: 900, stands: [0.35, 0.75] }] },
+  // The Grove (test table, not in any land), v6. Flippers sit lower (low: 45).
+  // Floor lanes are flat ramps (flat: true): curved paths set into the floor, walled all along, flared to a point at the mouth;
+  // they carry the ball like a ramp and score, light and combo as ramps. ONE raised ramp climbs into the raised area
+  // (plateau, drawn plateauH up, the ramp keeps endZ of its height so it arrives level) with its own bumpers; the area's
+  // floor slopes on every side down to the exit gap, so no ball can sit in a corner.
+  //  - ramps[0] raised ramp (left flipper) -> top of the raised area.
+  //  - ramps[1] left floor lane (sharp right-flipper tip shot) -> round the top arc, down the right channel onto the UPPER flipper.
+  //  - ramps[2] second floor lane, mouth just above the first one's (right flipper, a bit less tip) -> up and round into the top lanes.
+  //  Floor lanes carry carve: N, a band of raised ground drawn round them so they read as channels cut into the table. The middle stays open (room for monsters).
+  //  - Lock (upper flipper only): saucer in a pocket that opens toward the upper flipper.
+  grove: { name: 'The Grove (test)', foe: { name: 'Bramble Ogre', goal: 40000 }, low: 45, upper: [[402, 392, -1]], lanes: [150, 190, 230], bumpers: [[292, 150, 10], [342, 150, 10], [323, 200, 10]],
+    plateau: [[274, 98], [358, 98], [372, 112], [372, 180], [334, 240], [284, 240], [262, 196], [262, 110]], plateauH: 26, plateauExit: [[284, 240], [334, 240]],
+    walls: [[[284, 240], [262, 196], [262, 110], [274, 98], [358, 98], [372, 112], [372, 180], [334, 240]],
+      [[425, 364], [402, 392]], [[208, 194], [210, 152], [262, 138]]],
+    saucers: [[230, 170]], drops: [{ a: [222, 400], b: [272, 400], n: 3 }], road: [470, 560],
+    lamps: [[80, 572, '#7af', 'ramp1'], [90, 588, '#7af', 'ramp1'], [118, 500, '#fd4', 'ramp2'], [126, 516, '#fd4', 'ramp2'],
+      [300, 475, '#f6a', 'ramp0'], [300, 495, '#f6a', 'ramp0'], [300, 515, '#f6a', 'ramp0'], [222, 198, '#6f6', 'saucer'], [242, 196, '#6f6', 'saucer'],
+      [222, 600, '#f84', 'chase'], [200, 590, '#f84', 'chase'], [244, 590, '#f84', 'chase']],
+    ramps: [{ ctrl: [[300, 440], [320, 370], [345, 300], [372, 240], [394, 175], [390, 128], [345, 112]], up: 1000, stands: [0.35, 0.7], stop: true, endZ: 0.7 },
+      { flat: true, carve: 16, up: 450, ctrl: [[68, 548], [46, 506], [39, 430], [40, 330], [46, 245], [60, 180], [78, 135], [96, 100]] },
+      { flat: true, carve: 16, up: 450, ctrl: [[104, 478], [89, 446], [82, 400], [84, 320], [97, 250], [122, 192], [158, 148], [182, 120]] }] },
+  // The Grove, hallway version: ONE wide passage cut through a mound (block: true, carve [outer, inner]); short, starting mid-board, and set in far enough that the left orbit still runs past it.
+  groveHall: { name: 'The Grove: hallway (test)', extend: 120, foe: { name: 'Bramble Ogre', goal: 40000 }, low: 45, upper: [[402, 392, -1]], lanes: [150, 190, 230], bumpers: [[292, 150, 10], [342, 150, 10], [323, 200, 10]],
+    plateau: [[274, 98], [358, 98], [372, 112], [372, 180], [334, 240], [284, 240], [262, 196], [262, 110]], plateauH: 26, plateauExit: [[284, 240], [334, 240]],
+    walls: [[[284, 240], [262, 196], [262, 110], [274, 98], [358, 98], [372, 112], [372, 180], [334, 240]],
+      [[425, 364], [402, 392]], [[208, 194], [210, 152], [262, 138]]],
+    saucers: [[230, 170]], drops: [{ a: [222, 400], b: [272, 400], n: 3 }], road: [470, 560],
+    lamps: [[124, 460, '#fd4', 'ramp1'], [132, 478, '#fd4', 'ramp1'],
+      [300, 475, '#f6a', 'ramp0'], [300, 495, '#f6a', 'ramp0'], [300, 515, '#f6a', 'ramp0'], [222, 198, '#6f6', 'saucer'], [242, 196, '#6f6', 'saucer'],
+      [222, 600, '#f84', 'chase'], [200, 590, '#f84', 'chase'], [244, 590, '#f84', 'chase']],
+    ramps: [{ ctrl: [[300, 440], [320, 370], [345, 300], [372, 240], [394, 175], [390, 128], [345, 112]], up: 1000, stands: [0.35, 0.7], stop: true, endZ: 0.7 },
+      { flat: true, block: true, width: 22, carve: [8, 30], up: 380, ctrl: [[112, 432], [97, 394], [86, 340], [86, 280], [98, 226], [118, 186], [152, 150]] }] }
 };
-const ZONE_LAYOUTS = { jungle: ['classic', 'vault', 'orbit', 'gauntlet'], village: ['classic', 'gauntlet', 'vault', 'orbit'], mountain: ['gauntlet', 'orbit', 'classic', 'vault'], snow: ['classic', 'vault', 'orbit', 'gauntlet'], ruins: ['vault', 'gauntlet', 'classic', 'orbit'], arcade: ['classic', 'gauntlet', 'vault', 'orbit', 'comet'], swamp: ['classic', 'vault', 'orbit', 'gauntlet'], lava: ['gauntlet', 'vault', 'classic', 'orbit'], desert: ['classic', 'gauntlet', 'vault', 'orbit'], court: ['gauntlet', 'classic', 'vault', 'orbit'] };
+const ZONE_LAYOUTS = { coast: ['classic', 'orbit', 'gauntlet', 'vault'], jungle: ['classic', 'vault', 'orbit', 'gauntlet'], village: ['classic', 'gauntlet', 'vault', 'orbit'], mountain: ['gauntlet', 'orbit', 'classic', 'vault'], snow: ['classic', 'vault', 'orbit', 'gauntlet'], ruins: ['vault', 'gauntlet', 'classic', 'orbit'], arcade: ['classic', 'gauntlet', 'vault', 'orbit', 'comet'], swamp: ['classic', 'vault', 'orbit', 'gauntlet'], lava: ['gauntlet', 'vault', 'classic', 'orbit'], desert: ['classic', 'gauntlet', 'vault', 'orbit'], court: ['gauntlet', 'classic', 'vault', 'orbit'] };
 // How ramps look in each zone. bed/deck: [low, high] rgb, lighter as the ramp climbs; rail: side rails; strut: stands;
 // detail: what is drawn across the deck (planks, blocks, glint, seam, neon, vines). Mountain keeps the steel storm rail.
 const RAMP_LOOK = {
@@ -268,6 +310,7 @@ const RAMP_LOOK = {
   jungle: { bed: [[86, 70, 36], [140, 116, 64]], deck: [[112, 92, 46], [168, 140, 80]], rail: '#9ee07a', strut: '#5a7a30', detail: 'vines' },
   swamp: { bed: [[64, 70, 40], [110, 116, 66]], deck: [[84, 92, 50], [132, 140, 80]], rail: '#c8d070', strut: '#4a5228', detail: 'planks' },
   village: { bed: [[100, 96, 92], [160, 154, 146]], deck: [[124, 118, 110], [186, 178, 166]], rail: '#f0e2c8', strut: '#6a6058', detail: 'blocks' },
+  coast: { bed: [[118, 104, 86], [182, 166, 140]], deck: [[146, 130, 106], [212, 196, 168]], rail: '#e8f8ff', strut: '#7a6a58', detail: 'planks' },
   ruins: { bed: [[130, 110, 72], [190, 168, 120]], deck: [[156, 134, 90], [214, 194, 146]], rail: '#f4e4b0', strut: '#7a6840', detail: 'blocks' },
   desert: { bed: [[150, 112, 60], [214, 174, 110]], deck: [[178, 136, 78], [234, 200, 136]], rail: '#fff0c0', strut: '#8a6030', detail: 'blocks' },
   snow: { bed: [[120, 160, 200], [190, 222, 245]], deck: [[150, 190, 225], [220, 240, 255]], rail: '#ffffff', strut: '#7090b0', detail: 'glint' },
@@ -350,7 +393,7 @@ const CHARACTERS = {
 
 // ===== Deadpan epic flavor. The world takes this extremely seriously. =====
 const LORE = {
-  title: 'The Prophecy foretold a hero who would face the darkness with two flippers and a single steel sphere. No one questioned this. You will not either.',
+  title: 'The Prophecy foretold a hero who would face the darkness with two flippers and a sphere of unlimited power. No one questioned this. You will not either.',
   chars: {
     bruiser: 'Raised in the mountain clans, where outlanes are considered a form of cowardice. Has never once let a ball drain without a kickback, and is quietly furious about it.',
     trickster: 'A master thief who once stole a 4× multiplier from the King\'s own bumper. The guards are still looking for it.',
@@ -409,6 +452,22 @@ const SHRINK_FROM_ACT = 2, SHRINK_CHANCE = 0.22, SHRINK_TIME = 6, SHRINK_AMT = 0
 // The Hag Queen (an act 2 boss) and her coven throw withering spells: each one that reaches a flipper also shortens BOTH flippers by
 // WITHER_STEP for the rest of the run (RUN.flipShrink), up to WITHER_MAX. Small each time, but it adds up if you let them through.
 const HAG_WITCH_CHANCE = 0.6, WITHER_STEP = 0.02, WITHER_MAX = 0.2;
+// Who lives on the shore: shares of monsters on the coast / on Rising Tide tables that are [giant clam, hermit crab, tide caller]; the rest are the
+// land's usual monster. Hermit crabs only from floor HERMIT_FROM and tide callers from TIDE_CALLER_FROM (the more disruptive, the later).
+const COAST_MIX = [0.35, 0.3, 0.15], TIDE_MIX = [0.2, 0.15, 0.1];
+// Hermit crabs: the opposite of the shield-bearer. Its soft front (the way it faces, down toward you) takes the damage; the shell on its back takes hits
+// from behind and above instead, and HERMIT_SHELL of them crack it. Every CRAB_SWING_EVERY s it swings its claw for CRAB_SWING_T s: a ball that meets its
+// front then is swatted off in a random direction (never straight at the drain) with spin, and does no damage. A cracked crab is soft all over and runs
+// (x CRAB_BARE_SPEED, after CRAB_PANIC s of flailing) to a loose shell that turns up across the table; if it gets there it is shelled again. Smash the loose shell with the ball first.
+const HERMIT_FROM = 12, HERMIT_SHELL = 3, CRAB_SWING_EVERY = [2.2, 3.6], CRAB_SWING_T = 0.5, CRAB_SWAT_SPEED = 850, CRAB_BARE_SPEED = 1.3, CRAB_PANIC = 1.2;
+// Tide callers (late Act 2 on): instead of shooting, it waves its giant claw and sends a wave across the table (WAVE_SPEED units/s, WAVE_W wide) that
+// shoves any ball it passes sideways (WAVE_PUSH units/s per second while inside it). Tougher than most (TIDE_CALLER_HP).
+const TIDE_CALLER_FROM = 18, TIDE_CALLER_HP = 1.25, WAVE_SPEED = 320, WAVE_W = 70, WAVE_PUSH = 1500;
+// Giant clams (coast lands, and Rising Tide tables anywhere): the shell stays shut and a ball just glances off it (CLANG). It opens only for the
+// last CLAM_OPEN seconds of its wind-up and stays open CLAM_LINGER seconds after spitting a pearl, and only then do hits hurt it. Burn and poison
+// keep ticking through the shell, and a hit on the shut shell can still set it burning, poisoned or frozen, so that's the slow way to kill one.
+// It rattles for CLAM_TELL seconds before opening. Clams shuffle slowly (CLAM_SPEED) and never climb ramps.
+const CLAM_OPEN = 1.5, CLAM_LINGER = 0.6, CLAM_TELL = 1, CLAM_SPEED = 0.55, PEARL_SPEED = 240;
 // Gore stays: blood, splats and the bits of slain monsters stay on the table for the whole battle (oldest go past GORE_MAX), drying darker.
 const GORE_LIFE = 1e9, GORE_MAX = 160;
 const STACK_FROM = [6, 12, 18], CLIMB_NEED = 20, SCREEN_MULT = 0.5, STACK_THEMES = ['siege', 'heist', 'infest', 'prison', 'defend'], DEFEND_FALL = 3;
@@ -422,9 +481,12 @@ const THEME_SCREENS = {
   escort: { names: ['The Road', 'The Pass', 'The High Ridge', 'The Gates'], lands: [null, 'desert', 'mountain', 'snow'] },
   defend: { names: ['The Outer Gate', 'The Walls', 'The Tower', 'The Last Stand'], lands: [null, 'village', 'ruins', 'court'] },
   tide: { names: ['The Shore', 'The Docks', 'The Sea Wall', 'The Lighthouse'], lands: [null, 'swamp', 'ruins', 'snow'] },
-  none: { names: ['Ground Floor', 'Upper Hall', 'The Tower', 'The Spire'], lands: [null, null, 'ruins', 'court'] },
+  none: { names: ['Ground Floor', 'Upper Hall', 'The Tower', 'The Spire'], lands: [null, null, null, null] }, // lab only: no theme, so every level keeps the land you picked
 };
 const DEFEND_Y = 610, TIDE_RISE = 4, TIDE_DROWN = 330, TIDE_DRAG = 0.9; // the wall line monsters march on; tide rise (units/s), high-water mark (y), drag on a ball in the flood
+// Changing level on a stacked table: play freezes, the old screen holds SLIDE_HOLD s, the new one slides in over SLIDE_T s (up when you climb, down
+// when you fall), holds SLIDE_AFTER s, then play goes on. The ball blinks and glows the whole time so your eye can follow it.
+const SLIDE_HOLD = 0.3, SLIDE_T = 0.5, SLIDE_AFTER = 0.35;
 const THEME_FROM_FLOOR = 2, THEME_CHANCE = 0.6; // themes start after the proving grounds; share of plain table nodes that get one
 // Ball types: owned for the run (RUN.ballTypes); each new ball takes the next type in turn. Bought from the Merchant or won after battles.
 // edge: encounter themes where this ball has an advantage. Each hero's flippers love one type (CHARACTERS[].ballLove; PinTable.typeFlip).
@@ -505,9 +567,12 @@ const GLOSSARY = [
   { re: /\bfocus\b/i, name: 'Focus', text: 'Slow time to pick an item (E). Shorter each act, 12s cooldown.' },
   { re: /\bpaddle hero(es)?\b|\bpaddles?\b/i, name: 'Paddle', text: 'A paddle hero\'s flippers are their weapon and their identity: each paddle changes how the flippers behave.' },
   { re: /\bvenom(ed)?\b/i, name: 'Venom', text: 'A venomed ball adds poison and burn to every enemy it hits.' },
-  { re: /perfect starts?|skill shots?/i, name: 'Perfect Start', text: 'A skill shot on every launch: hit the gold ★ lane, make a full orbit, or release the plunger inside the gold band (depends on the battle). Pays points and +0.5 Mult.' },
+  { re: /perfect starts?|skill shots?/i, name: 'Perfect Start', text: 'A skill shot on every launch. First ball of a battle: press launch to start the meter, again to set power, and a third time inside the gold zone as it swings back. Later balls: hold launch and release inside the narrow gold band. Pays points and +0.5 Mult.' },
   { re: /\bcurses?\b/i, name: 'Curse', text: 'A battle modifier that makes the table harder.' },
   { re: /\bshrink(s|ing)?\b|\bshrunk(en)?\b/i, name: 'Shrink', text: 'A witch\'s green spell. If it reaches a flipper, that flipper is shorter for a few seconds. Block it with the ball.' },
+  { re: /\bhermit crabs?\b/i, name: 'Hermit crab', text: 'Hit it in its soft front. The shell on its back blocks hits and cracks after a few. Its swinging claw swats the ball away with spin.' },
+  { re: /\btide callers?\b/i, name: 'Tide caller', text: 'A big crab that waves its claw to send a wave across the table. The wave shoves the ball sideways.' },
+  { re: /\bclams?\b/i, name: 'Clam', text: 'A giant clam on the coast. Its shut shell takes no damage from hits. Hit it while it is open to spit a pearl. Burn and poison still hurt it while shut.' },
   { re: /\bwither(ed|ing|s)?\b/i, name: 'Wither', text: 'A withering spell shortens both flippers a little for the rest of the run. It adds up, so block them with the ball.' },
 ];
 
@@ -550,3 +615,8 @@ for (const h of Object.keys(CHARACTERS).filter(h => !CHARACTERS[h].hidden)) {
   ACHIEVEMENTS.push({ hero: h, id: h + '_boss1', icon: c.icon, name: short + ': First Boss', desc: short + ': defeat a boss.', ev: 'table', check: x => x.n.type === 'boss' });
   ACHIEVEMENTS.push({ hero: h, id: h + '_win', icon: '🏆', name: short + "'s Saga", desc: short + ': win a run.', ev: 'run', check: x => true });
 }
+
+// Tables edited in the table editor (editor.html) are saved on this browser and replace or add to LAYOUTS here,
+// so the game and the lab play them. LAYOUTS_ORIG keeps the shipped versions for Revert.
+const LAYOUTS_ORIG = JSON.parse(JSON.stringify(LAYOUTS));
+try { const ed = JSON.parse(localStorage.getItem('dc-table-edits')) || {}; for (const k in ed) LAYOUTS[k] = ed[k]; } catch (e) { }
