@@ -24,7 +24,8 @@ const coopPick = p => p && LAYOUTS[p.l] && ZONES[p.z] ? p : { l: 'classic', z: '
 
 // ---------- the connection ----------
 function coopJoin(code, create) {
-  coopDrop(); const key = [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
+  coopDrop(); COOP.invite = ''; { const u = new URL(location); if (u.searchParams.has('coop')) { u.searchParams.delete('coop'); history.replaceState(null, '', u); } } // the invite is used up: a reload must not bring it back
+  const key = [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, '0')).join('');
   Object.assign(COOP, { code, key, note: create ? 'Making a room…' : 'Joining…', tries: 0, S: null }); coopConnect(create); coopDraw();
 }
 function coopCreate() { const A = 'BCDFGHJKLMNPQRSTVWXZ'; coopJoin([...crypto.getRandomValues(new Uint8Array(4))].map(b => A[b % 20]).join(''), true); } // no vowels, so no accidental words
@@ -32,14 +33,16 @@ function coopConnect(create) {
   clearTimeout(COOP.again); const ws = COOP.ws = new WebSocket(`${COOP_SERVER}/room/${COOP.code}`);
   ws.onopen = () => { if (ws === COOP.ws) { const w = coopWho(); COOP.who = JSON.stringify(w); COOP.waiting = false; ws.send(JSON.stringify({ t: 'hello', v: COOP_V, key: COOP.key, create: !!create, ...w })); } };
   ws.onmessage = e => { if (ws !== COOP.ws) return; COOP.waiting = false; if (e.data === 'pong') return; let m; try { m = JSON.parse(e.data); } catch (x) { return; } coopGot(m, create); };
-  ws.onclose = () => { if (ws !== COOP.ws) return; COOP.ws = null; if (!COOP.code) return; // lost, not left: keep trying with the same seat
+  ws.onclose = e => { if (ws !== COOP.ws) return; COOP.ws = null; if (!COOP.code) return;
+    if (e && e.code === 4001) return coopDrop('You opened this room in another tab, so it stopped here.'); // coming back would only throw the other tab out; anything else is lost, not left: keep trying with the same seat
     if (!COOP.S && COOP.tries > 2) return coopDrop('Could not reach the server. Check your connection and try again.');
     if (COOP.t && !COOP.t.over && !COOP.lost) { COOP.lost = true; COOP.t.banner('CONNECTION LOST. RECONNECTING…'); }
     COOP.note = 'Connection lost. Trying again…'; COOP.again = setTimeout(() => coopConnect(create && !COOP.S), Math.min(8000, 700 * 2 ** COOP.tries++)); coopDraw(); };
 }
 function coopDrop(note) { // leave for good
   clearTimeout(COOP.again); const ws = COOP.ws; COOP.ws = null; if (ws) { if (ws.readyState === 1) ws.send('{"t":"bye"}'); ws.close(); }
-  const t = COOP.t; Object.assign(COOP, { code: '', key: '', S: null, t: null, lost: false, pal: null, note: note || '' }); sessionStorage.removeItem(COOP_SEAT);
+  const t = COOP.t; if (t && RUN && RUN.lab) RUN.hp = RUN.maxHp = COOP.myMax; // my own health again, not the shared bar
+  Object.assign(COOP, { code: '', key: '', S: null, t: null, played: 0, ended: false, out: false, asked: false, lost: false, pal: null, note: note || '' }); sessionStorage.removeItem(COOP_SEAT);
   if (t && !t.stopped) { t.stop(); LAB.tab = 'coop'; labScreen(); } else coopDraw(); coopPanel();
 }
 const COOP_NO = { none: 'No room with that code. Check the letters, or ask for a new code.', full: 'That room already has two players.', playing: 'They are in the middle of a battle. Try again when it ends.',
@@ -196,19 +199,22 @@ function coopLab(el) {
       <div class="lab-bar2"><label>Table ${sel('co-l', Object.entries(LAYOUTS).map(([k, x]) => [k, x.name]), P.l)}</label><label>Land ${sel('co-z', Object.entries(ZONES).map(([k, x]) => [k, x.name]), P.z)}</label></div>
       <div class="lab-bar2">${host ? `<button class="btn big" id="co-go"${both && S.phase === 'lobby' ? '' : ' disabled'}>⚔ Start the battle</button>` : `<b>${coopEsc(S.players[0].name)} picks the table and starts the battle.</b>`}</div>
       <div class="lab-bar2">${nameBox}${kitSelect()}</div>
+      <form class="lab-bar2" id="co-form"><label for="co-code">Go to another room</label><input id="co-code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" style="${inp};width:90px;text-transform:uppercase;letter-spacing:3px"><button class="btn">Join</button></form>
       <p class="small">When a ball drains you take the next one from the shared pouch. If it's empty you sit out, and your partner can still win it for both of you. Pausing or slowing time only affects your own table. When the quest is done, the first of you to escape takes you both out.</p>`;
   }
   const $ = s => el.querySelector(s), on = (s, ev, f) => { if ($(s)) $(s)[ev] = f; };
   el.querySelectorAll('input').forEach(i => i.onkeydown = i.onkeyup = e => e.stopPropagation()); // typing must not press the game's keys
   on('#co-name', 'onchange', e => { try { localStorage.setItem(COOP_NAME, JSON.stringify(e.target.value.trim())); } catch (x) { } coopDraw(); });
   on('#co-make', 'onclick', coopCreate); on('#co-stop', 'onclick', () => coopDrop());
-  on('#co-form', 'onsubmit', e => { e.preventDefault(); const c = $('#co-code').value.trim().toUpperCase(); if (!/^[A-Z]{4}$/.test(c)) return toast('The code is four letters'); COOP.invite = ''; coopJoin(c, false); });
+  on('#co-form', 'onsubmit', e => { e.preventDefault(); const c = $('#co-code').value.trim().toUpperCase(); if (!/^[A-Z]{4}$/.test(c)) return toast('The code is four letters'); if (c === COOP.code) return toast('You are already in that room'); coopJoin(c, false); });
   on('#co-link', 'onclick', async () => { const url = `${location.origin}${location.pathname}?coop=${COOP.code}`; try { if (navigator.share && matchMedia('(pointer: coarse)').matches) return await navigator.share({ title: 'Dungeon Plunge co-op', url }); await navigator.clipboard.writeText(url); toast('Link copied. Send it to the other player.'); } catch (x) { if (x.name !== 'AbortError') prompt('Send them this link:', url); } });
   const pick = () => coopSend({ t: 'pick', l: $('#co-l').value, z: $('#co-z').value }); on('#co-l', 'onchange', pick); on('#co-z', 'onchange', pick);
   on('#co-go', 'onclick', () => { pick(); coopSend({ t: 'start' }); });
 }
 { const c = new URLSearchParams(location.search).get('coop'); // an invite link opens the tab with the code filled in
-  if (c && /^[a-z]{4}$/i.test(c)) addEventListener('load', () => { COOP.invite = c.toUpperCase(); LAB.tab = 'coop'; labScreen(); }); } // 'load', not sooner: over the internet the later scripts are still on their way
+  if (c && /^[a-z]{4}$/i.test(c)) addEventListener('load', () => { COOP.invite = c.toUpperCase();
+    try { if (JSON.parse(sessionStorage.getItem(COOP_SEAT)).code !== COOP.invite) sessionStorage.removeItem(COOP_SEAT); } catch (e) { } // a new invite beats the seat I had in an older room
+    LAB.tab = 'coop'; labScreen(); }); } // 'load', not sooner: over the internet the later scripts are still on their way
 
 // ---------- the puppet: this page as my partner's table, inside the frame made by coopSide ----------
 if (window !== window.parent && /[?&]coopview=1/.test(location.search)) {
