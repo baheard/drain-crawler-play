@@ -4,32 +4,34 @@
 <meta charset="utf-8">
 <meta name="robots" content="noindex">
 <script>(() => { const P = Storage.prototype; for (const m of ['getItem', 'setItem', 'removeItem']) { const f = P[m]; P[m] = function (k, ...r) { return f.call(this, 'dev:' + k, ...r); }; } })();</script>
+<script>window.BUILD = 'dev 210abfa';</script>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>[dev] Dungeon Plunge — a pinball roguelike</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Luckiest+Guy&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=1ef69b3">
+<link rel="stylesheet" href="css/style.css?v=210abfa">
 <link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/pixel.css?v=1ef69b3">
+<link rel="stylesheet" href="css/pixel.css?v=210abfa">
 </head>
 <body>
 <div id="app"></div>
 <canvas id="scr" tabindex="0"></canvas>
 <button class="again" id="startbtn">▶ Click to play</button>
 <div class="help" id="help">Z / ← left · / / → right · mouse buttons · hold Space to launch · L lighting · T slant · V castle/forest · N next land (mud, lava, sand…) · light every torch!</div>
-<script src="js/features.js?v=1ef69b3"></script>
-<script src="js/data.js?v=1ef69b3"></script>
-<script src="js/batches.js?v=1ef69b3"></script>
-<script src="js/table.js?v=1ef69b3"></script>
-<script src="js/pixmap.js?v=1ef69b3"></script>
-<script src="js/run.js?v=1ef69b3"></script>
-<script src="js/sound.js?v=1ef69b3"></script>
-<script src="js/gamesound.js?v=1ef69b3"></script>
-<script src="js/soundlab.js?v=1ef69b3"></script>
-<script src="js/lab.js?v=1ef69b3"></script>
-<script src="js/rate.js?v=1ef69b3"></script>
-<script src="js/sheet.js?v=1ef69b3"></script>
-<script src="js/testkit.js?v=1ef69b3"></script>
-<script src="js/pixel.js?v=1ef69b3"></script>
+<script src="js/features.js?v=210abfa"></script>
+<script src="js/data.js?v=210abfa"></script>
+<script src="js/batches.js?v=210abfa"></script>
+<script src="js/table.js?v=210abfa"></script>
+<script src="js/pixmap.js?v=210abfa"></script>
+<script src="js/run.js?v=210abfa"></script>
+<script src="js/sound.js?v=210abfa"></script>
+<script src="js/gamesound.js?v=210abfa"></script>
+<script src="js/soundlab.js?v=210abfa"></script>
+<script src="js/lab.js?v=210abfa"></script>
+<script src="js/rate.js?v=210abfa"></script>
+<script src="js/sheet.js?v=210abfa"></script>
+<script src="js/testkit.js?v=210abfa"></script>
+<script src="js/pixel.js?v=210abfa"></script>
+<script src="js/feedback.js?v=210abfa"></script>
 </body>
 </html>

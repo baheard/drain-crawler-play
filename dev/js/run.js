@@ -83,15 +83,9 @@ function enchantScreen(id, done) {
     <div class="card icard" data-s="R"><div class="icon">⟍</div><b>Right flipper</b><small>${cur('R')}</small></div></div>`);
   el.querySelectorAll('.card[data-s]').forEach(c => c.onclick = () => { RUN.paddles[c.dataset.s] = id; save(); done(); });
 }
-// Feedback goes to GitHub issues on the public play repo (tester needs a GitHub account).
-const GAME_VERSION = 'dev 1ef69b3';
-function feedbackUrl() {
-  const r = typeof RUN !== 'undefined' && RUN ? RUN : null;
-  const ctx = r ? `Hero: ${CHARACTERS[r.char] ? CHARACTERS[r.char].name : r.char} · Act ${r.act} · HP ${r.hp}/${r.maxHp} · ${r.stats.balls} balls` : 'Title screen';
-  const body = `**What happened / what do you think?**\n\n\n\n---\n_${GAME_VERSION} · ${ctx}_`;
-  return 'https://github.com/baheard/drain-crawler-play/issues/new?title=' + encodeURIComponent('Feedback: ') + '&body=' + encodeURIComponent(body.replace(/\\n/g, '\n'));
-}
-const feedbackBtn = cls => `<a class="${cls}" href="#" onclick="window.open(feedbackUrl(), '_blank', 'noopener'); return false;" data-tip="Send feedback (opens a GitHub issue)">💬 Feedback</a>`;
+// The box itself, and where it goes, is js/feedback.js.
+const GAME_VERSION = 'after v0.29'; // the published site sets its own label (window.BUILD, tools/build-site.mjs)
+const feedbackBtn = cls => `<a class="${cls}" href="#" data-tip="Send feedback">💬 Feedback</a>`;
 function topbar() {
   const r = RUN;
   const relics = r.relics.map(id => `<span class="relic r-${RELICS[id].rarity}" data-tip="${esc(tipFor.relic(id))}">${RELICS[id].icon}</span>`).join('');

@@ -91,7 +91,7 @@ function feedbackUrl() {
   const body = `**What happened / what do you think?**\n\n\n\n---\n_${GAME_VERSION} · ${ctx}_`;
   return 'https://github.com/baheard/drain-crawler-play/issues/new?title=' + encodeURIComponent('Feedback: ') + '&body=' + encodeURIComponent(body.replace(/\\n/g, '\n'));
 }
-const feedbackBtn = cls => `<a class="${cls}" href="#" onclick="window.open(feedbackUrl(), '_blank', 'noopener'); return false;" data-tip="Send feedback (opens a GitHub issue)">💬 Feedback</a>`;
+const feedbackBtn = cls => `<a class="${cls}" href="#" onclick="window.open(feedbackUrl(), '_blank', 'noopener'); return false;" data-tip="Send feedback">💬 Feedback</a>`;
 function topbar() {
   const r = RUN;
   const relics = r.relics.map(id => `<span class="relic r-${RELICS[id].rarity}" data-tip="${esc(tipFor.relic(id))}">${RELICS[id].icon}</span>`).join('');
